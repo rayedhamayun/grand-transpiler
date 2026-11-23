@@ -52,7 +52,28 @@ def Grand_RefType : Grand_Type<"Ref", "ref"> {
   let assemblyFormat = "`<` $pointee `>`";
 }
 
-def Grand_ValueType : AnyTypeOf<[Grand_IntType, Grand_BoolType, Grand_StringType]>;
+def Grand_ClassType : Grand_Type<"Class", "class"> {
+  let summary = "Reference to an instance of a class, or null";
+  let parameters = (ins "::mlir::FlatSymbolRefAttr":$name);
+  let assemblyFormat = "`<` $name `>`";
+  let builders = [
+    TypeBuilder<(ins "::llvm::StringRef":$className), [{
+      return $_get($_ctxt, ::mlir::FlatSymbolRefAttr::get($_ctxt, className));
+    }]>
+  ];
+  let extraClassDeclaration = [{
+    ::llvm::StringRef getClassName() const { return getName().getValue(); }
+  }];
+}
+
+// Importers give a bare `null` this type until its class is known. It is never
+// valid in finished IR.
+def Grand_NullType : Grand_Type<"Null", "null"> {
+  let summary = "Type of a null literal whose class is not yet known";
+}
+
+def Grand_ValueType : AnyTypeOf<[Grand_IntType, Grand_BoolType, Grand_StringType,
+                                 Grand_ClassType]>;
 
 //===----------------------------------------------------------------------===//
 // Op helpers
@@ -91,14 +112,20 @@ class Grand_LogicalOp<string mnemonic>
 
 def Grand_FuncOp : Grand_Op<"func", [
     FunctionOpInterface, IsolatedFromAbove, NoTerminator, Symbol]> {
-  let summary = "Function; `entry` marks the program entry point";
+  let summary = "Function or method; `entry` marks the program entry point";
+  let description = [{
+    At module level this is a free function. Inside a `grand.class` it is an
+    instance method whose receiver is read with `grand.this`, or a constructor
+    when `ctor` is set.
+  }];
   let arguments = (ins
     SymbolNameAttr:$sym_name,
     TypeAttrOf<FunctionType>:$function_type,
     OptionalAttr<DictArrayAttr>:$arg_attrs,
     OptionalAttr<DictArrayAttr>:$res_attrs,
     UnitAttr:$entry,
-    OptionalAttr<StrAttr>:$source_name);
+    OptionalAttr<StrAttr>:$source_name,
+    UnitAttr:$ctor);
   let regions = (region MaxSizedRegion<1>:$body);
   let hasCustomAssemblyFormat = 1;
   let hasVerifier = 1;
@@ -119,6 +146,78 @@ def Grand_GlobalOp : Grand_Op<"global", [IsolatedFromAbove, NoTerminator, Symbol
                        UnitAttr:$is_const);
   let regions = (region MaxSizedRegion<1>:$init);
   let assemblyFormat = "(`const` $is_const^)? $sym_name `:` $type $init attr-dict";
+  let hasVerifier = 1;
+}
+
+//===----------------------------------------------------------------------===//
+// Classes and objects
+//===----------------------------------------------------------------------===//
+
+def Grand_ClassOp : Grand_Op<"class", [
+    IsolatedFromAbove, NoTerminator, SingleBlock, Symbol, SymbolTable]> {
+  let summary = "Class: fields, constructors and instance methods, in source order";
+  let arguments = (ins SymbolNameAttr:$sym_name);
+  let regions = (region SizedRegion<1>:$members);
+  let assemblyFormat = "$sym_name attr-dict-with-keyword $members";
+  let extraClassDeclaration = [{
+    ::mlir::Type getInstanceType() {
+      return ClassType::get(getContext(), getSymName());
+    }
+  }];
+}
+
+def Grand_FieldOp : Grand_Op<"field", [
+    IsolatedFromAbove, NoTerminator, Symbol, HasParent<"ClassOp">]> {
+  let summary = "Instance variable; the optional region computes its initial value";
+  let description = [{
+    Initialisers run in declaration order when an object is created, before
+    the constructor body. Without one the field starts at its type's default.
+  }];
+  let arguments = (ins SymbolNameAttr:$sym_name, TypeAttrOf<Grand_ValueType>:$type,
+                       UnitAttr:$is_const);
+  let regions = (region MaxSizedRegion<1>:$init);
+  let assemblyFormat = "(`const` $is_const^)? $sym_name `:` $type $init attr-dict";
+  let hasVerifier = 1;
+}
+
+def Grand_ThisOp : Grand_Op<"this", [Pure]> {
+  let summary = "The receiver of the enclosing method, constructor or field initialiser";
+  let results = (outs Grand_ClassType:$result);
+  let assemblyFormat = "attr-dict `:` type($result)";
+  let hasVerifier = 1;
+}
+
+def Grand_NewOp : Grand_Op<"new"> {
+  let summary = "Create an object; `ctor` names the constructor, if the class has one";
+  let arguments = (ins OptionalAttr<FlatSymbolRefAttr>:$ctor, Variadic<Grand_ValueType>:$args);
+  let results = (outs Grand_ClassType:$result);
+  let assemblyFormat = "`(` $args `)` (`ctor` $ctor^)? attr-dict `:` functional-type($args, $result)";
+  let hasVerifier = 1;
+}
+
+def Grand_FieldRefOp : Grand_Op<"field_ref", [Pure]> {
+  let summary = "Location of a field of an object; using it on null throws";
+  let arguments = (ins Grand_ClassType:$object, FlatSymbolRefAttr:$field);
+  let results = (outs Grand_RefType:$ref);
+  let assemblyFormat = "$object `,` $field attr-dict `:` type($object) `->` type($ref)";
+  let hasVerifier = 1;
+}
+
+def Grand_MethodCallOp : Grand_Op<"method_call"> {
+  let summary = "Call an instance method of the receiver's class";
+  let arguments = (ins Grand_ClassType:$receiver, FlatSymbolRefAttr:$method,
+                       Variadic<Grand_ValueType>:$args);
+  let results = (outs Optional<Grand_ValueType>:$result);
+  let assemblyFormat = [{
+    $receiver `,` $method `(` $args `)` attr-dict `:` type($receiver) `,`
+    functional-type($args, $result)
+  }];
+  let hasVerifier = 1;
+}
+
+def Grand_NullLitOp : Grand_Op<"null", [Pure]> {
+  let results = (outs AnyTypeOf<[Grand_ClassType, Grand_NullType]>:$result);
+  let assemblyFormat = "attr-dict `:` type($result)";
   let hasVerifier = 1;
 }
 

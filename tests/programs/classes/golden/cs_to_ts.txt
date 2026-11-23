@@ -1,0 +1,86 @@
+export class Counter {
+    count: number = 0;
+    label: string = "";
+    active: boolean = true;
+
+    constructor(label: string) {
+        this.label = label;
+    }
+
+    Add(amount: number): void {
+        this.count += amount;
+        if (this.count > 10) {
+            this.active = false;
+        }
+    }
+
+    Next(): number {
+        this.count++;
+        return this.count;
+    }
+
+    Describe(): string {
+        return this.label + "=" + this.count + (this.active ? "" : " (full)");
+    }
+}
+
+export class Pair {
+    first: Counter | null = null;
+    second: Counter | null = null;
+
+    constructor(first: Counter, second: Counter) {
+        this.first = first;
+        this.second = second;
+    }
+
+    Total(): number {
+        return this.first.count + this.second.count;
+    }
+
+    Larger(): Counter {
+        return this.first.count >= this.second.count ? this.first : this.second;
+    }
+}
+
+export class Point {
+    x: number = 0;
+    y: number = 0;
+
+    Move(dx: number, dy: number): Point {
+        const moved = new Point();
+        moved.x = this.x + dx;
+        moved.y = this.y + dy;
+        return moved;
+    }
+}
+
+export let shared = new Counter("shared");
+
+export function Fill(c: Counter, times: number): void {
+    for (let i = 0; i < times; i++) {
+        c.Add(i);
+    }
+}
+
+export function run(): void {
+    const a = new Counter("a");
+    const b = new Counter("b");
+    a.Add(3);
+    b.Next();
+    b.Next();
+    Fill(b, 5);
+    console.log(a.Describe());
+    console.log(b.Describe());
+    const pair = new Pair(a, b);
+    console.log(pair.Total());
+    console.log(pair.Larger().label);
+    const alias = a;
+    alias.Add(1);
+    console.log(a.count);
+    console.log(alias === a ? "same" : "different");
+    console.log(a === b ? "same" : "different");
+    shared.Add(2);
+    console.log(shared.Describe());
+    const p = new Point().Move(2, 3).Move(1, 1);
+    console.log(p.x + "," + p.y);
+}

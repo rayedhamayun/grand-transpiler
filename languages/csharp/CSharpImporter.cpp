@@ -26,6 +26,10 @@ protected:
         continue;
       if (k == "class_declaration") {
         classes.push_back(child);
+      } else if (k == "struct_declaration" || k == "record_declaration") {
+        fail(child, "structs and records are not supported; they are copied by value");
+      } else if (k == "interface_declaration") {
+        fail(child, "interfaces are not supported yet");
       } else if (k == "global_statement") {
         TSNode inner = namedChildren(child).at(0);
         if (kind(inner) == "local_function_statement") {
@@ -38,13 +42,26 @@ protected:
         unsupported(child);
       }
     }
-    if (classes.size() > 1)
-      fail(classes[1], "only one class is supported");
-    if (!classes.empty()) {
-      className = text(field(classes[0], "name"));
-      for (TSNode member : namedChildren(field(classes[0], "body")))
+    // Classes with objects become grand classes. A class of only static
+    // members becomes the module's globals and functions.
+    std::vector<TSNode> staticClasses;
+    for (TSNode cls : classes) {
+      if (hasInstances(root, cls, classes.size()))
+        addClass(text(field(cls, "name")), cls);
+      else
+        staticClasses.push_back(cls);
+    }
+    if (staticClasses.size() > 1)
+      fail(staticClasses[1], "only one class of static members is supported; the others "
+                             "need a constructor or instance members");
+    if (!staticClasses.empty()) {
+      className = text(field(staticClasses[0], "name"));
+      for (TSNode member : namedChildren(field(staticClasses[0], "body")))
         classMember(member);
     }
+    for (TSNode cls : classes)
+      if (ClassInfo *info = findClass(text(field(cls, "name"))))
+        instanceClass(*info, cls);
     if (statements.empty())
       return;
 
@@ -105,6 +122,100 @@ protected:
     unsupported(node);
   }
 
+  static bool hasModifier(TSNode node, const std::string &modifier, const std::string &source) {
+    for (TSNode child : namedChildren(node)) {
+      if (kind(child) != "modifier")
+        continue;
+      uint32_t start = ts_node_start_byte(child);
+      if (source.substr(start, ts_node_end_byte(child) - start) == modifier)
+        return true;
+    }
+    return false;
+  }
+  bool hasModifier(TSNode node, const std::string &modifier) {
+    return hasModifier(node, modifier, source);
+  }
+
+  // A lone class that is never instantiated keeps level 1's reading, where
+  // members act as globals even without `static`.
+  bool hasInstances(TSNode root, TSNode cls, size_t classCount) {
+    if (hasModifier(cls, "static"))
+      return false;
+    for (TSNode child : namedChildren(field(cls, "body"))) {
+      std::string k = kind(child);
+      if (k == "constructor_declaration" && !hasModifier(child, "static"))
+        return true;
+      if ((k == "field_declaration" || k == "method_declaration") && classCount > 1 &&
+          !hasModifier(child, "static") && !hasModifier(child, "const"))
+        return true;
+    }
+    return isInstantiated(root, text(field(cls, "name")));
+  }
+
+  void instanceClass(ClassInfo &cls, TSNode node) {
+    for (TSNode child : namedChildren(node)) {
+      if (kind(child) == "base_list")
+        fail(child, "inheritance is not supported yet");
+      if (kind(child) == "type_parameter_list")
+        fail(child, "generic classes are not supported");
+    }
+    if (hasModifier(node, "abstract"))
+      fail(node, "abstract classes are not supported yet");
+
+    for (TSNode member : namedChildren(field(node, "body"))) {
+      std::string k = kind(member);
+      if (hasModifier(member, "static") || hasModifier(member, "const"))
+        fail(member, "static members of a class with objects are not supported yet");
+      if (k == "field_declaration") {
+        TSNode declaration = namedChildren(member).back();
+        Type type = parseType(field(declaration, "type"));
+        if (!type)
+          fail(declaration, "'var' is not allowed for member variables");
+        bool isConst = hasModifier(member, "readonly");
+        for (TSNode declarator : declarators(declaration))
+          addField(cls, text(field(declarator, "name")), declarator, type,
+                   initializerOf(declarator), isConst);
+      } else if (k == "method_declaration") {
+        for (const char *modifier : {"virtual", "abstract", "override", "new", "sealed"})
+          if (hasModifier(member, modifier))
+            fail(member, std::string("'") + modifier + "' methods are not supported yet");
+        TSNode returns = field(member, "returns");
+        if (ts_node_is_null(returns))
+          returns = field(member, "type");
+        TSNode body = field(member, "body");
+        if (ts_node_is_null(body))
+          fail(member, "methods without bodies are not supported");
+        if (kind(body) == "arrow_expression_clause")
+          body = namedChildren(body).at(0);
+        Function &method = addMethod(cls, text(field(member, "name")));
+        method.declaration = member;
+        method.body = body;
+        method.returnKnown = true;
+        method.returnType = text(returns) == "void" ? Type() : parseType(returns);
+        parameters(field(member, "parameters"), method, false);
+      } else if (k == "constructor_declaration") {
+        for (TSNode child : namedChildren(member))
+          if (kind(child) == "constructor_initializer")
+            fail(child, "constructor chaining with : this(...) or : base(...) is not "
+                        "supported yet");
+        TSNode body = field(member, "body");
+        if (ts_node_is_null(body) || kind(body) != "block")
+          fail(member, "constructors need a block body");
+        Function &ctor = addConstructor(cls);
+        ctor.declaration = member;
+        ctor.body = body;
+        parameters(field(member, "parameters"), ctor, false);
+      } else if (k == "property_declaration") {
+        fail(member, "properties are not supported yet; use a field");
+      } else if (k == "class_declaration" || k == "struct_declaration" ||
+                 k == "interface_declaration") {
+        fail(member, "nested classes are not supported yet");
+      } else {
+        unsupported(member);
+      }
+    }
+  }
+
   bool isConstDeclaration(TSNode statement) {
     return text(statement).rfind("const", 0) == 0;
   }
@@ -123,6 +234,11 @@ protected:
     for (TSNode child : namedChildren(declarator))
       if (!ts_node_eq(child, name))
         return child;
+    // `this` is an unnamed token.
+    uint32_t count = ts_node_child_count(declarator);
+    for (uint32_t i = 0; i < count; ++i)
+      if (kind(ts_node_child(declarator, i)) == "this")
+        return ts_node_child(declarator, i);
     return TSNode{};
   }
 
@@ -216,6 +332,8 @@ protected:
       return stringType();
     if (name == "var")
       return nullptr;
+    if (findClass(name))
+      return classType(name);
     fail(node, "unsupported type '" + name + "'");
   }
 
@@ -238,7 +356,9 @@ protected:
     if (kind(function) != "member_access_expression")
       unsupported(node);
 
-    TSNode objectNode = field(function, "expression");
+    TSNode objectNode = memberObject(function);
+    if (ts_node_is_null(objectNode))
+      unsupported(node);
     std::string object = text(objectNode);
     std::string method = text(field(function, "name"));
     if (isSelf(object))
@@ -253,13 +373,15 @@ protected:
       print(l, value, method == "WriteLine");
       return nullptr;
     }
+    Value receiver = requiredExpr(objectNode);
+    if (isa<ClassType>(receiver.getType()))
+      return methodCall(node, receiver, method, args);
     if (method == "ToString" && args.empty())
-      return toStringValue(l, requiredExpr(objectNode));
-    if (method == "Equals" && args.size() == 1) {
-      Value lhs = requiredExpr(objectNode);
+      return toStringValue(l, receiver);
+    if (method == "Equals" && args.size() == 1 && isa<StringType>(receiver.getType())) {
       Value rhs = requiredExpr(args[0]);
-      if (isa<StringType>(lhs.getType()) && isa<StringType>(rhs.getType()))
-        return StrEqOp::create(builder, l, boolType(), lhs, rhs);
+      if (isa<StringType>(rhs.getType()))
+        return StrEqOp::create(builder, l, boolType(), receiver, rhs);
     }
     unsupported(node);
   }

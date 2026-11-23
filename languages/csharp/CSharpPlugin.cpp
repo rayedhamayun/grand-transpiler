@@ -14,6 +14,8 @@ protected:
   bool braceOnOwnLine() const override { return true; }
 
   std::string typeName(Type type) override {
+    if (isa<ClassType>(type))
+      return classNameOf(type);
     if (isa<IntType>(type))
       return "int";
     return isa<BoolType>(type) ? "bool" : "string";
@@ -46,6 +48,25 @@ protected:
     return {target + ".ToString()"};
   }
 
+  std::string classHeader(const std::string &name) override { return "public class " + name; }
+
+  std::string fieldDeclaration(FieldOp field, const std::string &init) override {
+    std::string declaration = std::string("public ") + (field.getIsConst() ? "readonly " : "") +
+                              typeName(field.getType()) + " " +
+                              nameOf(field, field.getSymName());
+    return init.empty() ? declaration : declaration + " = " + init;
+  }
+
+  std::string constructorHeader(FuncOp ctor) override {
+    auto cls = cast<ClassOp>(ctor->getParentOp());
+    return "public " + classNameOf(cls.getInstanceType()) + "(" + paramList(ctor, true) + ")";
+  }
+
+  std::string methodHeader(FuncOp method) override {
+    return "public " + resultTypeName(method) + " " + nameOf(method, method.getSymName()) + "(" +
+           paramList(method, true) + ")";
+  }
+
   void emitModule(ModuleOp module) override {
     line("using System;");
     blank();
@@ -74,11 +95,16 @@ protected:
       closeBlock();
     }
     closeBlock();
+    for (ClassOp cls : module.getOps<ClassOp>()) {
+      blank();
+      emitClass(cls);
+    }
   }
 };
 
 TargetProfile makeProfile() {
   TargetProfile profile;
+  profile.wrapsInClass = true;
   profile.reservedEscapePrefix = "@";
   profile.reservedWords = {
       "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",

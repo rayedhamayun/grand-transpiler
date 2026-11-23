@@ -17,24 +17,127 @@ protected:
   std::string boolStyle() const override { return "lower"; }
 
   void collectDeclarations(TSNode root) override {
-    std::vector<TSNode> classes;
+    std::vector<TSNode> classes, topLevel;
     for (TSNode child : namedChildren(root)) {
       std::string k = kind(child);
       if (k == "package_declaration" || k == "import_declaration")
         continue;
       if (k == "class_declaration")
         classes.push_back(child);
+      else if (k == "interface_declaration")
+        fail(child, "interfaces are not supported yet");
+      else if (k == "enum_declaration" || k == "record_declaration")
+        fail(child, "enums and records are not supported");
       else
-        member(child); // A compact source file has members at the top level.
+        topLevel.push_back(child); // A compact source file has members at the top level.
     }
-    if (classes.size() > 1)
-      fail(classes[1], "only one class is supported");
-    if (classes.empty())
-      return;
-    TSNode cls = classes[0];
-    className = text(field(cls, "name"));
-    for (TSNode child : namedChildren(field(cls, "body")))
+
+    // Classes with objects become grand classes. A class of only static
+    // members becomes the module's globals and functions.
+    std::vector<TSNode> staticClasses;
+    for (TSNode cls : classes) {
+      if (hasInstances(root, cls, classes.size()))
+        addClass(text(field(cls, "name")), cls);
+      else
+        staticClasses.push_back(cls);
+    }
+    if (staticClasses.size() > 1)
+      fail(staticClasses[1], "only one class of static members is supported; the others "
+                             "need a constructor or instance members");
+
+    for (TSNode child : topLevel)
       member(child);
+    if (!staticClasses.empty()) {
+      className = text(field(staticClasses[0], "name"));
+      for (TSNode child : namedChildren(field(staticClasses[0], "body")))
+        member(child);
+    }
+    for (TSNode cls : classes)
+      if (ClassInfo *info = findClass(text(field(cls, "name"))))
+        instanceClass(*info, cls);
+  }
+
+  // A lone class that is never instantiated keeps level 1's reading, where
+  // members act as globals even without `static`.
+  bool hasInstances(TSNode root, TSNode cls, size_t classCount) {
+    for (TSNode child : namedChildren(field(cls, "body"))) {
+      std::string k = kind(child);
+      if (k == "constructor_declaration")
+        return true;
+      if ((k == "field_declaration" || k == "method_declaration") && classCount > 1 &&
+          !hasModifier(child, "static"))
+        return true;
+    }
+    return isInstantiated(root, text(field(cls, "name")));
+  }
+
+  void instanceClass(ClassInfo &cls, TSNode node) {
+    if (!ts_node_is_null(field(node, "superclass")) || !ts_node_is_null(field(node, "interfaces")))
+      fail(node, "inheritance is not supported yet");
+    if (!ts_node_is_null(field(node, "type_parameters")))
+      fail(node, "generic classes are not supported");
+    if (hasModifier(node, "abstract"))
+      fail(node, "abstract classes are not supported yet");
+
+    for (TSNode child : namedChildren(field(node, "body"))) {
+      std::string k = kind(child);
+      if ((k == "field_declaration" || k == "method_declaration") && hasModifier(child, "static"))
+        fail(child, "static members of a class with objects are not supported yet");
+      if (k == "field_declaration") {
+        instanceField(cls, child);
+      } else if (k == "method_declaration") {
+        TSNode body = field(child, "body");
+        if (ts_node_is_null(body))
+          fail(child, "methods without bodies are not supported");
+        Function &method = addMethod(cls, text(field(child, "name")));
+        method.declaration = child;
+        method.body = body;
+        method.returnKnown = true;
+        method.returnType = parseReturnType(field(child, "type"));
+        parameters(field(child, "parameters"), method);
+      } else if (k == "constructor_declaration") {
+        TSNode body = field(child, "body");
+        auto statements = namedChildren(body);
+        if (!statements.empty() && kind(statements[0]) == "explicit_constructor_invocation")
+          fail(statements[0], "constructor chaining with this(...) or super(...) is not "
+                              "supported yet");
+        Function &ctor = addConstructor(cls);
+        ctor.declaration = child;
+        ctor.body = body;
+        parameters(field(child, "parameters"), ctor);
+      } else if (k == "class_declaration" || k == "interface_declaration" ||
+                 k == "enum_declaration" || k == "record_declaration") {
+        fail(child, "nested classes are not supported yet");
+      } else {
+        unsupported(child);
+      }
+    }
+  }
+
+  void instanceField(ClassInfo &cls, TSNode node) {
+    TSNode typeNode = field(node, "type");
+    Type type = parseType(typeNode);
+    if (!type)
+      fail(typeNode, "'var' is not allowed for member variables");
+    bool isConst = hasModifier(node, "final");
+    for (TSNode declarator : fieldAll(node, "declarator")) {
+      if (!ts_node_is_null(field(declarator, "dimensions")))
+        unsupported(declarator);
+      addField(cls, text(field(declarator, "name")), declarator, type,
+               field(declarator, "value"), isConst);
+    }
+  }
+
+  void parameters(TSNode list, Function &function) {
+    for (TSNode param : namedChildren(list)) {
+      if (kind(param) != "formal_parameter")
+        unsupported(param);
+      Type type = parseType(field(param, "type"));
+      if (!type)
+        fail(param, "parameters need a type");
+      function.paramNames.push_back(text(field(param, "name")));
+      function.paramTypes.push_back(type);
+    }
   }
 
   void member(TSNode node) {
@@ -119,6 +222,8 @@ protected:
       return stringType();
     if (name == "var")
       return nullptr;
+    if (findClass(name))
+      return classType(name);
     fail(node, "unsupported type '" + name + "'");
   }
 
@@ -161,16 +266,15 @@ protected:
       return toStringValue(l, requiredExpr(args[0]));
     }
 
-    if (method == "length" && args.empty()) {
-      Value value = requiredExpr(objectNode);
-      if (isa<StringType>(value.getType()))
-        return StrLenOp::create(builder, l, intType(), value);
-    }
-    if (method == "equals" && args.size() == 1) {
-      Value lhs = requiredExpr(objectNode);
+    Value receiver = requiredExpr(objectNode);
+    if (isa<ClassType>(receiver.getType()))
+      return methodCall(node, receiver, method, args);
+    if (method == "length" && args.empty() && isa<StringType>(receiver.getType()))
+      return StrLenOp::create(builder, l, intType(), receiver);
+    if (method == "equals" && args.size() == 1 && isa<StringType>(receiver.getType())) {
       Value rhs = requiredExpr(args[0]);
-      if (isa<StringType>(lhs.getType()) && isa<StringType>(rhs.getType()))
-        return StrEqOp::create(builder, l, boolType(), lhs, rhs);
+      if (isa<StringType>(rhs.getType()))
+        return StrEqOp::create(builder, l, boolType(), receiver, rhs);
     }
     unsupported(node);
   }

@@ -36,7 +36,7 @@ and list any function that had to be renamed.
 
 ## Level 1 features
 
-- Variables, including member variables of the single class
+- Variables, including member variables of the program's class
 - Integer arithmetic, bitwise operators, `++`/`--`, compound assignment
 - `if`, `while`, `do`, `for`, `break`, `continue`, `?:`
 - Functions, recursion, and Java and C# overloads
@@ -44,12 +44,55 @@ and list any function that had to be renamed.
 - Printing, string concatenation, length, equality, conversion to string, and
   TypeScript and C# interpolated strings
 
-Java and C# input may contain one class, whose members act as globals. Java
-compact source files and C# top-level statements are accepted.
+Java and C# input may contain one class of static members, whose members act as
+globals. Java compact source files and C# top-level statements are accepted.
 
-Not supported: further classes and `new`, arrays, `long` and other numeric
-types, `char`, `null`, `switch`, closures and anonymous functions, generators,
-stdin, command-line arguments. Each is reported as an error with a location.
+Not supported: arrays, `long` and other numeric types, `char`, `switch`,
+closures and anonymous functions, generators, stdin, command-line arguments.
+Each is reported as an error with a location.
+
+## Classes and objects
+
+- Any number of classes with instance fields, one or more constructors, and
+  instance methods
+- `new`, `this`, field access and assignment through any object, and method
+  calls, including chains such as `new Point().move(1, 2).x`
+- Objects as variables, parameters, return values and static globals
+- Field initialisers, and fields without one, which start at `0`, `false`, `""`
+  or `null`
+- `final` (Java), `readonly` (C# and TypeScript) fields
+- `null` for object types, and `==`/`!=` on objects, which compare references.
+  In TypeScript, `T | null` annotations, `x!`, and an object used as a condition
+  (`while (node)`) are accepted
+
+A class becomes a class with objects if it has a constructor or instance
+members alongside other classes, or if it is instantiated anywhere. A lone class
+that is never instantiated keeps level 1's behaviour.
+
+In Java and C#, a bare name inside a method may refer to a field or method of
+the class. Output always writes `this.` so the meaning is the same in every
+language.
+
+### Unhandled class features
+
+These are reported as errors rather than translated:
+
+| Feature | Error |
+|---|---|
+| Inheritance: `extends`, `implements`, C# base lists | inheritance is not supported yet |
+| Interfaces, abstract classes | not supported yet |
+| `virtual`, `abstract`, `override`, `new` and `sealed` methods (C#) | not supported yet |
+| Static members in a class that also has objects | static members of a class with objects are not supported yet |
+| Constructor chaining: `this(...)`, `super(...)`, `: this(...)`, `: base(...)` | not supported yet |
+| Several constructors in one class when translating to TypeScript, which allows only one | the target language allows only one per class |
+| Nested, inner, anonymous and generic classes | not supported |
+| C# properties (`{ get; set; }`) | properties are not supported yet; use a field |
+| C# `struct` and `record`, which are copied by value | not supported |
+| TypeScript parameter properties (`constructor(private x: number)`) | declare the field and assign it in the constructor |
+| TypeScript accessors, `async` and generator methods, overload signatures | not supported |
+| TypeScript `undefined` | only `null` is supported |
+| Printing an object or converting it to a string | objects have no portable string form |
+| A `null` whose class cannot be inferred (`let x = null`, `null == null`) | needs an annotation |
 
 ## Calling translated code
 
@@ -61,9 +104,15 @@ names and visibility are a contract:
   name comes from the `-o` file name, or from `--class` for either language.
 - TypeScript exports its functions and globals. Importing the module runs any
   top-level statements.
+- Classes with objects follow the program class. In Java they are
+  package-private, since a file may hold one public class. In C# they are
+  `public class`, and in TypeScript `export class`, emitted before the code that
+  uses them. Their members are public.
 
 Any rename forced by a reserved word or a TypeScript overload produces a warning
-naming the old and new names.
+naming the old and new names. So do renames forced by class rules: a class named
+like the Java or C# program class, a member named like its class, or a field and
+method that share a name (Java allows this, C# and TypeScript do not).
 
 ## Behaviour that is not preserved
 
@@ -73,6 +122,10 @@ naming the old and new names.
 | TypeScript bare `/` | Assumed to divide exactly, with a warning. Use `Math.trunc(a / b)` for integer division |
 | Division by zero | Throws in Java and C#, not in TypeScript |
 | Java `==` on strings | Treated as value equality, with a warning |
+| Uninitialised string field | `null` in Java and C#, but `""` in translated TypeScript. Only visible if read before it is assigned |
+| Uninitialised TypeScript field | `undefined` in the source; translated as the type's default |
+| Dereferencing `null` | Throws in every language, with a different exception and message |
+| TypeScript null checking | Output is not checked with `strictNullChecks`; fields that start as `null` are typed `T \| null`, other object types are plain `T` |
 | Comments | Dropped |
 
 C# prints booleans as `True`/`False`. That text is preserved: translated code

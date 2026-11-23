@@ -36,6 +36,8 @@ public:
                                         const std::string &languageName);
 
 protected:
+  struct ClassInfo;
+
   struct Function {
     std::string name;
     std::string symbol;
@@ -50,8 +52,43 @@ protected:
     std::vector<TSNode> statements;
     bool isEntry = false;
     bool isTopLevel = false;
+    // Set for methods and constructors of a class with instances.
+    ClassInfo *owner = nullptr;
+    bool isCtor = false;
     enum class State { Pending, InProgress, Done } state = State::Pending;
     FuncOp op;
+  };
+
+  struct Field {
+    std::string name;
+    // Null until inferred from the initialiser.
+    mlir::Type type;
+    TSNode declaration{};
+    TSNode initializer{};
+    bool isConst = false;
+    ClassInfo *owner = nullptr;
+    enum class State { Pending, InProgress, Done } state = State::Pending;
+    FieldOp op;
+  };
+
+  // A class whose objects the program creates. A class of only static
+  // members instead becomes module-level globals and functions.
+  struct ClassInfo {
+    std::string name;
+    TSNode declaration{};
+    std::vector<std::unique_ptr<Field>> fields;
+    std::map<std::string, std::vector<Function *>> methods;
+    std::vector<Function *> constructors;
+    // Constructors and methods in source order.
+    std::vector<std::unique_ptr<Function>> members;
+    ClassOp op;
+
+    Field *findField(const std::string &name) const {
+      for (const auto &field : fields)
+        if (field->name == name)
+          return field.get();
+      return nullptr;
+    }
   };
 
   struct Global {
@@ -76,6 +113,9 @@ protected:
   virtual mlir::Value importInterpolated(TSNode node);
   // Called for expression kinds the shared code does not know.
   virtual mlir::Value importLanguageExpr(TSNode node);
+  // True when a bare name inside a method may mean a field or method of the
+  // class, as in Java and C#. TypeScript always writes `this.`.
+  virtual bool implicitThis() const { return true; }
 
   // CST helpers.
   std::string text(TSNode node) const;
@@ -83,6 +123,13 @@ protected:
   static TSNode field(TSNode node, const char *name);
   static std::vector<TSNode> fieldAll(TSNode node, const char *name);
   static std::vector<TSNode> namedChildren(TSNode node);
+  // Named children, or the unnamed `this` that C# uses as a whole expression.
+  static std::vector<TSNode> valueChildren(TSNode node);
+  // The object and member of a member access. C# leaves `this` unnamed.
+  static TSNode memberObject(TSNode node);
+  static TSNode memberName(TSNode node);
+  // True when some `new` in the tree creates an object of class `name`.
+  bool isInstantiated(TSNode node, const std::string &name) const;
   static std::string operatorOf(TSNode node);
   static void collectIdentifiers(TSNode node, const std::string &source,
                                  std::set<std::string> &names);
@@ -110,6 +157,16 @@ protected:
   mlir::Type boolType();
   mlir::Type stringType();
 
+  // Classes. Register every class before collecting members, so parseType can
+  // recognise class names.
+  ClassInfo &addClass(const std::string &name, TSNode declaration);
+  ClassInfo *findClass(const std::string &name) const;
+  mlir::Type classType(const std::string &name);
+  Field &addField(ClassInfo &cls, const std::string &name, TSNode declaration, mlir::Type type,
+                  TSNode initializer, bool isConst);
+  Function &addMethod(ClassInfo &cls, const std::string &name);
+  Function &addConstructor(ClassInfo &cls);
+
   // Expressions.
   mlir::Value expr(TSNode node);
   mlir::Value identifier(TSNode node);
@@ -120,6 +177,13 @@ protected:
   mlir::Value concat(mlir::Location location, mlir::Value lhs, mlir::Value rhs);
   mlir::Value stringLiteral(mlir::Location location, const std::string &value);
   mlir::Value callFunction(TSNode node, const std::string &name, std::vector<TSNode> arguments);
+  mlir::Value methodCall(TSNode node, mlir::Value receiver, const std::string &name,
+                         std::vector<TSNode> arguments);
+  mlir::Value newObject(TSNode node, const std::string &className, std::vector<TSNode> arguments);
+  mlir::Value thisValue(TSNode node);
+  mlir::Value fieldRef(TSNode node, mlir::Value object, const std::string &name);
+  // Gives a bare null the class type `target`. True if `value` now has that type.
+  bool coerce(mlir::Value &value, mlir::Type target);
   void print(mlir::Location location, mlir::Value value, bool newline);
   std::vector<TSNode> argumentNodes(TSNode argumentList);
   mlir::Value binary(TSNode node, const std::string &op, mlir::Value lhs, mlir::Value rhs);
@@ -135,6 +199,8 @@ protected:
   virtual mlir::Value importSpecialBinary(TSNode) { return nullptr; }
 
   std::string className;
+  // The class whose method, constructor or field initialiser is being imported.
+  ClassInfo *currentClass = nullptr;
   mlir::OpBuilder builder;
   mlir::MLIRContext &context;
   std::string source;
@@ -148,7 +214,16 @@ private:
 
   void importFunction(Function &function);
   void importGlobal(Global &global);
+  void importField(Field &field);
   void createGlobalOps();
+  void createFuncOp(Function &function);
+  void createClassOps();
+  // Picks the candidate the arguments fit and gives any null argument its type.
+  Function *resolveOverload(const std::vector<Function *> &candidates,
+                            std::vector<mlir::Value> &values);
+  mlir::Type returnTypeOf(TSNode node, Function &target);
+  void reportUntypedNulls();
+  mlir::Value newExpression(TSNode node);
   void statement(TSNode node);
   void statementBody(TSNode node);
   void blockContents(TSNode node);
@@ -178,6 +253,7 @@ private:
   std::vector<Function *> functionOrder;
   std::map<std::string, std::unique_ptr<Global>> globals;
   std::vector<Global *> globalOrder;
+  std::vector<std::unique_ptr<ClassInfo>> classes;
   std::vector<std::map<std::string, Variable>> scopes;
   Function *currentFunction = nullptr;
   mlir::ModuleOp module;

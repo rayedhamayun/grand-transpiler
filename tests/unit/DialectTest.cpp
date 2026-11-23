@@ -188,4 +188,77 @@ TEST_F(DialectTest, RejectsLogicalWithoutResult) {
     })", "must end in region_result");
 }
 
+// A class whose method reads a field of another object of the class.
+static const char *kCounterClass = R"(
+    grand.class @Counter {
+      grand.field @count : !grand.int<32> {
+      }
+      grand.func @__ctor(%arg0: !grand.int<32>) attributes {ctor} {
+        %0 = grand.var "start" param init %arg0 : !grand.int<32> : !grand.ref<!grand.int<32>>
+        %1 = grand.this : !grand.class<@Counter>
+        %2 = grand.field_ref %1, @count : !grand.class<@Counter> -> !grand.ref<!grand.int<32>>
+        %3 = grand.load %0 : !grand.ref<!grand.int<32>> -> !grand.int<32>
+        %4 = grand.store %3 to %2 : !grand.ref<!grand.int<32>> -> !grand.int<32>
+      }
+      grand.func @get() -> !grand.int<32> {
+        %0 = grand.this : !grand.class<@Counter>
+        %1 = grand.field_ref %0, @count : !grand.class<@Counter> -> !grand.ref<!grand.int<32>>
+        %2 = grand.load %1 : !grand.ref<!grand.int<32>> -> !grand.int<32>
+        grand.return %2 : !grand.int<32>
+      }
+    })";
+
+TEST_F(DialectTest, ClassesAndObjects) {
+  expectRoundTrip(std::string(kCounterClass) + R"(
+    grand.func @f() -> !grand.int<32> {
+      %0 = grand.int_lit 3 : !grand.int<32>
+      %1 = grand.new(%0) ctor @__ctor : (!grand.int<32>) -> !grand.class<@Counter>
+      %2 = grand.null : !grand.class<@Counter>
+      %3 = grand.cmp "ne" %1, %2 : !grand.class<@Counter>
+      %4 = grand.null : !grand.class<@Counter>
+      %5 = grand.method_call %4, @get() : !grand.class<@Counter>, () -> !grand.int<32>
+      grand.return %5 : !grand.int<32>
+    })");
+}
+
+TEST_F(DialectTest, RejectsThisOutsideAClass) {
+  expectRejected(std::string(kCounterClass) + R"(
+    grand.func @f() {
+      %0 = grand.this : !grand.class<@Counter>
+    })", "must be inside a method");
+}
+
+TEST_F(DialectTest, RejectsUnknownField) {
+  expectRejected(std::string(kCounterClass) + R"(
+    grand.func @f() {
+      %0 = grand.null : !grand.class<@Counter>
+      %1 = grand.field_ref %0, @total : !grand.class<@Counter> -> !grand.ref<!grand.int<32>>
+    })", "has no field 'total'");
+}
+
+TEST_F(DialectTest, RejectsNewWithWrongArguments) {
+  expectRejected(std::string(kCounterClass) + R"(
+    grand.func @f() {
+      %0 = grand.bool_lit true
+      %1 = grand.new(%0) ctor @__ctor : (!grand.bool) -> !grand.class<@Counter>
+    })", "argument types do not match");
+  expectRejected(std::string(kCounterClass) + R"(
+    grand.func @f() {
+      %1 = grand.new() : () -> !grand.class<@Counter>
+    })", "must name one of the class's constructors");
+}
+
+TEST_F(DialectTest, RejectsUntypedNullAndObjectOrdering) {
+  expectRejected(R"(
+    grand.func @f() {
+      %0 = grand.null : !grand.null
+    })", "never determined");
+  expectRejected(std::string(kCounterClass) + R"(
+    grand.func @f() {
+      %0 = grand.null : !grand.class<@Counter>
+      %1 = grand.null : !grand.class<@Counter>
+      %2 = grand.cmp "lt" %0, %1 : !grand.class<@Counter>
+    })", "objects support only eq and ne");
+}
+
 } // namespace

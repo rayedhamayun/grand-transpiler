@@ -24,6 +24,9 @@ std::string CLikeEmitter::emit(ModuleOp module, const EmitOptions &options) {
     symbolNames[func.getSymName()] = nameOf(func, func.getSymName());
   for (auto global : module.getOps<GlobalOp>())
     symbolNames[global.getSymName()] = nameOf(global, global.getSymName());
+  classOps.clear();
+  for (auto cls : module.getOps<ClassOp>())
+    classOps[cls.getSymName()] = cls;
 
   emitModule(module);
   return out;
@@ -116,12 +119,52 @@ Value CLikeEmitter::regionValue(Region &region) {
 std::string CLikeEmitter::globalInit(GlobalOp global) {
   if (!global.getInit().empty())
     return text(regionValue(global.getInit()));
-  Type type = global.getType();
+  return defaultValue(global.getType());
+}
+
+std::string CLikeEmitter::defaultValue(Type type) {
   if (isa<IntType>(type))
     return "0";
   if (isa<BoolType>(type))
     return "false";
+  if (isa<ClassType>(type))
+    return "null";
   return "\"\"";
+}
+
+std::string CLikeEmitter::classNameOf(Type type) {
+  StringRef symbol = cast<ClassType>(type).getClassName();
+  ClassOp cls = classOps.lookup(symbol);
+  return cls ? nameOf(cls, symbol) : symbol.str();
+}
+
+std::string CLikeEmitter::memberName(Type classType, StringRef symbol) {
+  ClassOp cls = classOps.lookup(cast<ClassType>(classType).getClassName());
+  Operation *member = cls ? SymbolTable::lookupSymbolIn(cls, symbol) : nullptr;
+  return member ? nameOf(member, symbol) : symbol.str();
+}
+
+std::string CLikeEmitter::resultTypeName(FuncOp func) {
+  return func.getResultTypes().empty() ? "void" : typeName(func.getResultTypes().front());
+}
+
+void CLikeEmitter::emitClass(ClassOp cls) {
+  openBlock(classHeader(classNameOf(cls.getInstanceType())));
+  bool first = true;
+  for (FieldOp field : cls.getOps<FieldOp>()) {
+    first = false;
+    std::string init = field.getInit().empty() ? "" : text(regionValue(field.getInit()));
+    line(fieldDeclaration(field, init) + ";");
+  }
+  for (FuncOp func : cls.getOps<FuncOp>()) {
+    if (!first)
+      blank();
+    first = false;
+    openBlock(func.getCtor() ? constructorHeader(func) : methodHeader(func));
+    emitStatements(func.getBody());
+    closeBlock();
+  }
+  closeBlock();
 }
 
 bool CLikeEmitter::isReassigned(VarOp var) {
@@ -308,6 +351,9 @@ Expr CLikeEmitter::stringEquals(const Expr &lhs, const Expr &rhs, bool negate) {
 std::string CLikeEmitter::refName(Value ref) {
   if (auto var = ref.getDefiningOp<VarOp>())
     return nameOf(var, var.getName());
+  if (auto field = ref.getDefiningOp<FieldRefOp>())
+    return text(field.getObject(), kPrecPostfix) + "." +
+           memberName(field.getObject().getType(), field.getField());
   auto global = ref.getDefiningOp<GlobalRefOp>();
   return symbolNames.lookup(global.getGlobal());
 }
@@ -329,6 +375,16 @@ Expr CLikeEmitter::stringOperand(Value value, bool implicit) {
   if (implicit)
     return expr(convert.getValue());
   return explicitToString(expr(convert.getValue()), type);
+}
+
+std::string CLikeEmitter::argumentList(ValueRange args) {
+  std::string out;
+  for (Value arg : args) {
+    if (!out.empty())
+      out += ", ";
+    out += text(arg);
+  }
+  return out;
 }
 
 Expr CLikeEmitter::expressionOp(Operation *op) {
@@ -414,13 +470,20 @@ Expr CLikeEmitter::expressionOp(Operation *op) {
                 kPrecTernary};
       })
       .Case<CallOp>([&](CallOp call) -> Expr {
-        std::string args;
-        for (Value arg : call.getArgs()) {
-          if (!args.empty())
-            args += ", ";
-          args += text(arg);
-        }
-        return {symbolNames.lookup(call.getCallee()) + "(" + args + ")"};
+        return {symbolNames.lookup(call.getCallee()) + "(" + argumentList(call.getArgs()) + ")"};
+      })
+      .Case<ThisOp>([&](ThisOp) -> Expr { return {"this"}; })
+      .Case<NullLitOp>([&](NullLitOp) -> Expr { return {"null"}; })
+      .Case<NewOp>([&](NewOp o) -> Expr {
+        return {"new " + classNameOf(o.getType()) + "(" + argumentList(o.getArgs()) + ")",
+                kPrecPostfix};
+      })
+      .Case<MethodCallOp>([&](MethodCallOp call) -> Expr {
+        Value receiver = call.getReceiver();
+        return {text(receiver, kPrecPostfix) + "." +
+                    memberName(receiver.getType(), call.getMethod()) + "(" +
+                    argumentList(call.getArgs()) + ")",
+                kPrecPostfix};
       })
       .Case<StrConcatOp>([&](StrConcatOp o) -> Expr {
         // `+` only converts when the other side is known to be a string.

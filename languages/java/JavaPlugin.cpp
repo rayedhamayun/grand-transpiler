@@ -13,6 +13,8 @@ protected:
   std::string nativeBoolStyle() const override { return "lower"; }
 
   std::string typeName(Type type) override {
+    if (isa<ClassType>(type))
+      return classNameOf(type);
     if (isa<IntType>(type))
       return "int";
     return isa<BoolType>(type) ? "boolean" : "String";
@@ -44,6 +46,27 @@ protected:
     return {"String.valueOf(" + value.text + ")"};
   }
 
+  // Classes other than the program's are package-private, as Java allows
+  // only one public class in a file.
+  std::string classHeader(const std::string &name) override { return "class " + name; }
+
+  std::string fieldDeclaration(FieldOp field, const std::string &init) override {
+    std::string declaration = std::string("public ") + (field.getIsConst() ? "final " : "") +
+                              typeName(field.getType()) + " " +
+                              nameOf(field, field.getSymName());
+    return init.empty() ? declaration : declaration + " = " + init;
+  }
+
+  std::string constructorHeader(FuncOp ctor) override {
+    auto cls = cast<ClassOp>(ctor->getParentOp());
+    return "public " + classNameOf(cls.getInstanceType()) + "(" + paramList(ctor, true) + ")";
+  }
+
+  std::string methodHeader(FuncOp method) override {
+    return "public " + resultTypeName(method) + " " + nameOf(method, method.getSymName()) + "(" +
+           paramList(method, true) + ")";
+  }
+
   void emitModule(ModuleOp module) override {
     openBlock("public class " + className);
     bool first = true;
@@ -71,11 +94,17 @@ protected:
       closeBlock();
     }
     closeBlock();
+    for (ClassOp cls : module.getOps<ClassOp>()) {
+      blank();
+      emitClass(cls);
+    }
   }
 };
 
 TargetProfile makeProfile() {
   TargetProfile profile;
+  profile.wrapsInClass = true;
+  profile.separateFieldAndMethodNames = true;
   profile.reservedWords = {
       "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const",
       "continue", "default", "do", "double", "else", "enum", "extends", "false", "final",

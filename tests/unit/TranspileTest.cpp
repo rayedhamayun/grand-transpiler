@@ -272,11 +272,134 @@ TEST(Errors, ReportedWithLocation) {
   EXPECT_EQ(r.diagnostics.all()[0].format("A.java").rfind("A.java:2:", 0), 0u);
 }
 
+TEST(Classes, ObjectsTranslateToEveryLanguage) {
+  const char *source = R"(
+    class Box {
+      int value;
+      Box next = null;
+      Box(int value) { this.value = value; }
+      int twice() { return value * 2; }
+    }
+    class P { static int f() { Box b = new Box(4); return b.twice() + (b.next == null ? 1 : 0); } }
+  )";
+  Result ts = translate("java", "typescript", source);
+  ASSERT_FALSE(ts.diagnostics.hasErrors());
+  EXPECT_CONTAINS(ts.output, "export class Box {");
+  EXPECT_CONTAINS(ts.output, "value: number = 0;");
+  EXPECT_CONTAINS(ts.output, "next: Box | null = null;");
+  EXPECT_CONTAINS(ts.output, "constructor(value: number) {");
+  EXPECT_CONTAINS(ts.output, "return this.value * 2;");
+  EXPECT_CONTAINS(ts.output, "b.next === null");
+
+  Result cs = translate("java", "csharp", source);
+  ASSERT_FALSE(cs.diagnostics.hasErrors());
+  EXPECT_CONTAINS(cs.output, "public class Box\n{");
+  EXPECT_CONTAINS(cs.output, "public int value;");
+  EXPECT_CONTAINS(cs.output, "public Box(int value)");
+}
+
+TEST(Classes, BareNamesMeanMembersOnlyInJavaAndCSharp) {
+  Result r = translate("csharp", "typescript", R"(
+    class C { int n; public C() { n = 1; } public int Get() { return Twice(n); }
+              int Twice(int v) { return v * 2; } }
+    class P { static int F() { return new C().Get(); } }
+  )");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "this.n = 1;");
+  EXPECT_CONTAINS(r.output, "return this.Twice(this.n);");
+
+  // In TypeScript a bare name is never a field.
+  expectError("typescript", "class C { n = 1; get2(): number { return n; } }",
+              "unknown identifier 'n'");
+}
+
+TEST(Classes, TypeScriptTruthinessOfObjects) {
+  Result r = translate("typescript", "java", R"(
+    class N { next: N | null = null; }
+    function len(n: N | null): number { let k = 0; while (n) { k++; n = n.next; } return k; }
+  )");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "while (n != null) {");
+}
+
+TEST(Classes, MemberNamesAreLegalised) {
+  // Java lets a field and a method share a name; C# does not.
+  Result r = translate("java", "csharp", R"(
+    class A { int size; A() { size = 3; } int size() { return size; } }
+    class P { static int f() { return new A().size(); } }
+  )");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "public int size_2()");
+  EXPECT_CONTAINS(r.output, "new A().size_2()");
+  EXPECT_TRUE(r.hasMessage("'A.size' is emitted as 'size_2'"));
+
+  Result java = translate("java", "java", R"(
+    class A { int size; A() { size = 3; } int size() { return size; } }
+    class P { static int f() { return new A().size(); } }
+  )");
+  EXPECT_CONTAINS(java.output, "public int size()");
+
+  // A class may not take the name of the class that wraps the program.
+  Result wrapped = translate("java", "csharp", R"(
+    class Prog { int x; Prog() {} }
+    class P { static int f() { return new Prog().x; } }
+  )");
+  ASSERT_FALSE(wrapped.diagnostics.hasErrors());
+  EXPECT_CONTAINS(wrapped.output, "public class Prog_2");
+  EXPECT_CONTAINS(wrapped.output, "new Prog_2().x");
+}
+
+TEST(Classes, NullNeedsAKnownClass) {
+  expectError("typescript", "let x = null;", "from null");
+  expectError("java", "class A { A() {} } class P { static boolean f() { return null == null; } }",
+              "null with null");
+  expectError("java", "class A { A() {} } class P { static void f() { int x = null; } }",
+              "does not match");
+  expectError("java", "class A { A() {} } class P { static void f() { System.out.println(new A()); } }",
+              "no portable string form");
+}
+
+TEST(Classes, UnhandledCasesAreErrors) {
+  expectError("java", "class A { A() {} } class B extends A { B() {} }", "inheritance");
+  expectError("java", "interface I {}", "interfaces");
+  expectError("java", "class A { int x; static int y; A() {} } class P {}",
+              "static members of a class with objects");
+  expectError("java", "class A { A() { this(1); } A(int x) {} }", "constructor chaining");
+  expectError("java", "class A { A() {} class B {} }", "nested classes");
+  expectError("java", "abstract class A { A() {} }", "abstract classes");
+  expectError("java", "class A { A() {} } class P { static void f() { A a = new A(1); } }",
+              "no constructor of 'A'");
+  expectError("java", "class A { A() {} } class P { static void f() { new A().g(); } }",
+              "has no method 'g'");
+  expectError("csharp", "struct S { public int x; }", "copied by value");
+  expectError("csharp", "class A { public int X { get; set; } public A() {} }", "properties");
+  expectError("csharp", "class A { public A() {} public virtual int F() { return 1; } }",
+              "'virtual' methods");
+  expectError("csharp", "class A { public A() : this(1) {} public A(int x) {} }",
+              "constructor chaining");
+  expectError("typescript", "class A { constructor(private x: number) {} }",
+              "parameter properties");
+  expectError("typescript", "class A { static n = 1; }", "static members");
+  expectError("typescript", "class A {} class B extends A {}", "inheritance");
+
+  // TypeScript has one constructor per class.
+  Result r = translate("java", "typescript", R"(
+    class A { int x; A() {} A(int x) { this.x = x; } }
+    class P { static int f() { return new A(2).x; } }
+  )");
+  EXPECT_TRUE(r.diagnostics.hasErrors());
+  EXPECT_TRUE(r.hasMessage("has 2 constructors"));
+  Result kept = translate("java", "csharp", R"(
+    class A { int x; A() {} A(int x) { this.x = x; } }
+    class P { static int f() { return new A(2).x; } }
+  )");
+  ASSERT_FALSE(kept.diagnostics.hasErrors());
+  EXPECT_CONTAINS(kept.output, "public A(int x)");
+}
+
 TEST(Errors, UnsupportedConstructs) {
   expectError("java", "class A {} class B {}", "only one class");
-  expectError("java", "class A { void f() { A a = new A(); } }", "unsupported type");
   expectError("java", "class A { void f() { int[] x; } }", "unsupported type");
-  expectError("java", "class A { A() {} }", "unsupported construct");
   expectError("java", "class A { void f() { switch (1) { default: break; } } }",
               "unsupported construct");
   expectError("java", "class A { String s; }", "null");
@@ -292,7 +415,6 @@ TEST(Errors, UnsupportedConstructs) {
   expectError("typescript", "const f = () => 1;", "unsupported construct");
   expectError("typescript", "function f(): void { function g(): void {} }",
               "unsupported construct");
-  expectError("typescript", "class A {}", "unsupported construct");
   expectError("typescript", "function* g(): any { yield 1; }", "unsupported construct");
   expectError("typescript", "let x = 1.5;", "32-bit integer");
   expectError("typescript", "function f(a: number): number { return a || 2; }",

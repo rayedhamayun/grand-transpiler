@@ -54,6 +54,13 @@ protected:
   virtual Expr explicitToString(const Expr &value, mlir::Type type) = 0;
   virtual Expr divide(const Expr &lhs, const Expr &rhs);
   virtual Expr unsignedShift(const Expr &lhs, const Expr &rhs);
+  // Classes. A class is printed as its header, then fields, then members.
+  virtual std::string classHeader(const std::string &name) = 0;
+  // `init` is the initialiser's text, or empty when the field has none.
+  virtual std::string fieldDeclaration(FieldOp field, const std::string &init) = 0;
+  virtual std::string constructorHeader(FuncOp ctor) = 0;
+  virtual std::string methodHeader(FuncOp method) = 0;
+
   // Returns text for `target op= value` when the language has no such form.
   virtual std::string compoundFallback(const std::string &, const std::string &, const Expr &) {
     return {};
@@ -79,10 +86,17 @@ protected:
   mlir::Value regionValue(mlir::Region &region);
   // The initial value of a global as text: its initialiser, or the default.
   std::string globalInit(GlobalOp global);
+  std::string defaultValue(mlir::Type type);
+  void emitClass(ClassOp cls);
+  // The printed name of a class, or of a field or method of a class.
+  std::string classNameOf(mlir::Type type);
+  std::string memberName(mlir::Type classType, llvm::StringRef symbol);
+  std::string resultTypeName(FuncOp func);
   bool isReassigned(VarOp var);
 
   std::string className;
   llvm::StringMap<std::string> symbolNames;
+  llvm::StringMap<ClassOp> classOps;
 
 private:
   void statement(mlir::Operation &op);
@@ -91,6 +105,7 @@ private:
   std::string forClause(mlir::Region &region);
   std::string refName(mlir::Value ref);
   Expr binary(const Expr &lhs, const std::string &op, const Expr &rhs, int precedence);
+  std::string argumentList(mlir::ValueRange args);
   std::string operand(const Expr &value, int minPrecedence);
   Expr expressionOp(mlir::Operation *op);
   // The value of a to_string without conversion, or an explicit form when the

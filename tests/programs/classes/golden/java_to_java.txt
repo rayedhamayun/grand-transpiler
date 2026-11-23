@@ -1,0 +1,88 @@
+public class Prog {
+    public static Counter shared = new Counter("shared");
+
+    public static void fill(Counter c, int times) {
+        for (int i = 0; i < times; i++) {
+            c.add(i);
+        }
+    }
+
+    public static void run() {
+        Counter a = new Counter("a");
+        Counter b = new Counter("b");
+        a.add(3);
+        b.next();
+        b.next();
+        fill(b, 5);
+        System.out.println(a.describe());
+        System.out.println(b.describe());
+        Pair pair = new Pair(a, b);
+        System.out.println(pair.total());
+        System.out.println(pair.larger().label);
+        Counter alias = a;
+        alias.add(1);
+        System.out.println(a.count);
+        System.out.println(alias == a ? "same" : "different");
+        System.out.println(a == b ? "same" : "different");
+        shared.add(2);
+        System.out.println(shared.describe());
+        Point p = new Point().move(2, 3).move(1, 1);
+        System.out.println(p.x + "," + p.y);
+    }
+}
+
+class Counter {
+    public int count = 0;
+    public String label;
+    public boolean active = true;
+
+    public Counter(String label) {
+        this.label = label;
+    }
+
+    public void add(int amount) {
+        this.count += amount;
+        if (this.count > 10) {
+            this.active = false;
+        }
+    }
+
+    public int next() {
+        this.count++;
+        return this.count;
+    }
+
+    public String describe() {
+        return this.label + "=" + this.count + (this.active ? "" : " (full)");
+    }
+}
+
+class Pair {
+    public Counter first;
+    public Counter second;
+
+    public Pair(Counter first, Counter second) {
+        this.first = first;
+        this.second = second;
+    }
+
+    public int total() {
+        return this.first.count + this.second.count;
+    }
+
+    public Counter larger() {
+        return this.first.count >= this.second.count ? this.first : this.second;
+    }
+}
+
+class Point {
+    public int x;
+    public int y;
+
+    public Point move(int dx, int dy) {
+        Point moved = new Point();
+        moved.x = this.x + dx;
+        moved.y = this.y + dy;
+        return moved;
+    }
+}

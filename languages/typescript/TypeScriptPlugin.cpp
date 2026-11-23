@@ -14,13 +14,23 @@ protected:
   std::string equalsOperator(bool negate) override { return negate ? "!==" : "==="; }
 
   std::string typeName(Type type) override {
+    if (isa<ClassType>(type))
+      return classNameOf(type);
     if (isa<IntType>(type))
       return "number";
     return isa<BoolType>(type) ? "boolean" : "string";
   }
 
+  // A field or variable that starts as null admits null in its type.
+  std::string nullableTypeName(Type type) {
+    return isa<ClassType>(type) ? typeName(type) + " | null" : typeName(type);
+  }
+
   std::string localDeclaration(VarOp var, const std::string &init) override {
     std::string name = nameOf(var, var.getName());
+    if (var.getInit() && var.getInit().getDefiningOp<NullLitOp>())
+      return (isReassigned(var) ? "let " : "const ") + name + ": " +
+             nullableTypeName(var.getRef().getType().getPointee()) + " = null";
     if (init.empty())
       return "let " + name + ": " + typeName(var.getRef().getType().getPointee());
     return (isReassigned(var) ? "let " : "const ") + name + " = " + init;
@@ -64,8 +74,39 @@ protected:
     return {};
   }
 
+  std::string classHeader(const std::string &name) override { return "export class " + name; }
+
+  // Uninitialised fields are undefined in TypeScript, so every field gets the
+  // value it would have in Java and C#.
+  std::string fieldDeclaration(FieldOp field, const std::string &init) override {
+    Type type = field.getType();
+    bool mayBeNull = init.empty() || init == "null";
+    return std::string(field.getIsConst() ? "readonly " : "") +
+           nameOf(field, field.getSymName()) + ": " +
+           (mayBeNull ? nullableTypeName(type) : typeName(type)) + " = " +
+           (init.empty() ? defaultValue(type) : init);
+  }
+
+  std::string constructorHeader(FuncOp ctor) override {
+    return "constructor(" + paramList(ctor, false) + ")";
+  }
+
+  std::string methodHeader(FuncOp method) override {
+    return nameOf(method, method.getSymName()) + "(" + paramList(method, false) +
+           "): " + resultTypeName(method);
+  }
+
   void emitModule(ModuleOp module) override {
     bool first = true;
+    // Classes come first: top-level code and global initialisers may create objects.
+    for (ClassOp cls : module.getOps<ClassOp>()) {
+      if (!first)
+        blank();
+      first = false;
+      emitClass(cls);
+    }
+    if (!first && !module.getOps<GlobalOp>().empty())
+      blank();
     for (GlobalOp global : module.getOps<GlobalOp>()) {
       first = false;
       line(std::string("export ") + (global.getIsConst() ? "const " : "let ") +

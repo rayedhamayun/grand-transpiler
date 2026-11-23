@@ -24,6 +24,10 @@ struct TargetProfile {
   bool numbersAreDoubles = false;
   // The entry body runs as top-level statements beside the module's functions.
   bool entryIsTopLevel = false;
+  // The program's functions are static members of one class (Java, C#).
+  bool wrapsInClass = false;
+  // A field and a method of one class may share a name (Java).
+  bool separateFieldAndMethodNames = false;
 };
 
 struct EmitOptions {

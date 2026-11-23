@@ -21,7 +21,11 @@ void registerGrandDialect(mlir::MLIRContext &context);
 // Rewrites `module` so `target` can print it: removes code the target rejects,
 // assigns legal names and reports the assumptions being made.
 void legalizeForTarget(mlir::ModuleOp module, const TargetProfile &target,
-                       Diagnostics &diagnostics);
+                       Diagnostics &diagnostics, const EmitOptions &options = {});
+
+// The class that wraps the program in Java and C#: the requested name, else
+// the source's class, else `Main`.
+std::string wrapperClassName(mlir::ModuleOp module, const EmitOptions &options);
 
 struct TranspileRequest {
   std::string source;

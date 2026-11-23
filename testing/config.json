@@ -256,6 +256,79 @@
         "cs": "SubtractProductAndSum",
         "java": "SubtractProductAndSum"
       }
+    },
+    "bankAccount": {
+      "files": {
+        "cs": "C#/bankAccount.cs",
+        "java": "Java/bankAccount.java",
+        "typescript": "Typescript/bankAccount.ts"
+      },
+      "outputs": "results/bankAccount",
+      "inputs": [
+        [
+          "0",
+          "5"
+        ],
+        [
+          "3",
+          "4"
+        ],
+        [
+          "5",
+          "20"
+        ],
+        [
+          "10",
+          "3"
+        ],
+        [
+          "4",
+          "0"
+        ]
+      ],
+      "entry": {
+        "cs": "Simulate",
+        "java": "simulate",
+        "typescript": "simulate"
+      },
+      "class_names": {
+        "cs": "BankAccount",
+        "java": "BankAccount"
+      }
+    },
+    "linkedListSum": {
+      "files": {
+        "cs": "C#/linkedListSum.cs",
+        "java": "Java/linkedListSum.java",
+        "typescript": "Typescript/linkedListSum.ts"
+      },
+      "outputs": "results/linkedListSum",
+      "inputs": [
+        [
+          "0"
+        ],
+        [
+          "1"
+        ],
+        [
+          "5"
+        ],
+        [
+          "10"
+        ],
+        [
+          "100"
+        ]
+      ],
+      "entry": {
+        "cs": "ListScore",
+        "java": "listScore",
+        "typescript": "listScore"
+      },
+      "class_names": {
+        "cs": "LinkedListSum",
+        "java": "LinkedListSum"
+      }
     }
   }
 }

@@ -30,6 +30,14 @@ private:
 
 } // namespace
 
+std::string grand::wrapperClassName(mlir::ModuleOp module, const EmitOptions &options) {
+  if (!options.className.empty())
+    return options.className;
+  if (auto hint = module->getAttrOfType<mlir::StringAttr>(kClassNameAttr))
+    return hint.str();
+  return "Main";
+}
+
 std::string grand::transpile(const TranspileRequest &request, Diagnostics &diagnostics) {
   mlir::MLIRContext context;
   registerGrandDialect(context);
@@ -41,7 +49,7 @@ std::string grand::transpile(const TranspileRequest &request, Diagnostics &diagn
     return {};
   if (mlir::failed(mlir::verify(*module)))
     return {};
-  legalizeForTarget(*module, request.to->profile(), diagnostics);
+  legalizeForTarget(*module, request.to->profile(), diagnostics, request.options);
   if (diagnostics.hasErrors() || mlir::failed(mlir::verify(*module)))
     return {};
   return request.to->emit(*module, request.options);
@@ -56,7 +64,7 @@ std::string grand::emitFromIR(const std::string &ir, const LanguagePlugin &to,
   auto module = mlir::parseSourceString<mlir::ModuleOp>(ir, &context);
   if (!module)
     return {};
-  legalizeForTarget(*module, to.profile(), diagnostics);
+  legalizeForTarget(*module, to.profile(), diagnostics, options);
   if (diagnostics.hasErrors())
     return {};
   return to.emit(*module, options);

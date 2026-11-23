@@ -1,0 +1,147 @@
+using System;
+
+public class Prog
+{
+    public static Node find(Node head, int value)
+    {
+        for (Node n = head; n != null; n = n.next)
+        {
+            if (n.value == value)
+            {
+                return n;
+            }
+        }
+        return null;
+    }
+
+    public static string show(Node node)
+    {
+        return node == null ? "missing" : "found " + node.value;
+    }
+
+    public static void run()
+    {
+        Stack s = new Stack();
+        for (int i = 1; i <= 5; i++)
+        {
+            s.push(i * i);
+        }
+        Console.WriteLine(s.sum());
+        Console.WriteLine(s.pop() + " " + s.pop());
+        Console.WriteLine(s.size);
+        Console.WriteLine(show(find(s.top, 4)));
+        Console.WriteLine(show(find(s.top, 25)));
+        Console.WriteLine(show(null));
+        while (!s.isEmpty())
+        {
+            s.pop();
+        }
+        Console.WriteLine(s.size + " " + (s.top == null ? "empty" : "not empty"));
+        Tree t = new Tree(50);
+        t.insert(30);
+        t.insert(70);
+        t.insert(20);
+        t.insert(40);
+        t.insert(60);
+        t.insert(10);
+        Console.WriteLine(t.height() + " " + t.count());
+        Console.WriteLine(t.left.left.left.key);
+        Console.WriteLine(t.right.right == null ? "no right-right" : "right-right");
+    }
+}
+
+public class Node
+{
+    public int value;
+    public Node next;
+
+    public Node(int value, Node next)
+    {
+        this.value = value;
+        this.next = next;
+    }
+}
+
+public class Stack
+{
+    public Node top = null;
+    public int size = 0;
+
+    public void push(int value)
+    {
+        this.top = new Node(value, this.top);
+        this.size++;
+    }
+
+    public int pop()
+    {
+        int value = this.top.value;
+        this.top = this.top.next;
+        this.size--;
+        return value;
+    }
+
+    public bool isEmpty()
+    {
+        return this.top == null;
+    }
+
+    public int sum()
+    {
+        int total = 0;
+        Node current = this.top;
+        while (current != null)
+        {
+            total += current.value;
+            current = current.next;
+        }
+        return total;
+    }
+}
+
+public class Tree
+{
+    public int key;
+    public Tree left = null;
+    public Tree right = null;
+
+    public Tree(int key)
+    {
+        this.key = key;
+    }
+
+    public void insert(int value)
+    {
+        if (value < this.key)
+        {
+            if (this.left == null)
+            {
+                this.left = new Tree(value);
+            }
+            else
+            {
+                this.left.insert(value);
+            }
+        }
+        else if (this.right == null)
+        {
+            this.right = new Tree(value);
+        }
+        else
+        {
+            this.right.insert(value);
+        }
+    }
+
+    public int height()
+    {
+        int l = this.left == null ? 0 : this.left.height();
+        int r = this.right == null ? 0 : this.right.height();
+        return 1 + (l > r ? l : r);
+    }
+
+    public int count()
+    {
+        return 1 + (this.left != null ? this.left.count() : 0) + (this.right != null ? this.right.count() : 0);
+    }
+}

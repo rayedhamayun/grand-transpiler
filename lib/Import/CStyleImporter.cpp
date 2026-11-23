@@ -64,6 +64,54 @@ std::vector<TSNode> CStyleImporter::namedChildren(TSNode node) {
   return out;
 }
 
+std::vector<TSNode> CStyleImporter::valueChildren(TSNode node) {
+  std::vector<TSNode> out = namedChildren(node);
+  if (!out.empty())
+    return out;
+  uint32_t count = ts_node_child_count(node);
+  for (uint32_t i = 0; i < count; ++i) {
+    TSNode child = ts_node_child(node, i);
+    if (kind(child) == "this")
+      out.push_back(child);
+  }
+  return out;
+}
+
+TSNode CStyleImporter::memberObject(TSNode node) {
+  TSNode object = field(node, "object");
+  if (ts_node_is_null(object))
+    object = field(node, "expression");
+  if (ts_node_is_null(object) && ts_node_child_count(node) > 0 &&
+      kind(ts_node_child(node, 0)) == "this")
+    object = ts_node_child(node, 0);
+  return object;
+}
+
+TSNode CStyleImporter::memberName(TSNode node) {
+  TSNode name = field(node, "field");
+  if (ts_node_is_null(name))
+    name = field(node, "property");
+  if (ts_node_is_null(name))
+    name = field(node, "name");
+  return name;
+}
+
+bool CStyleImporter::isInstantiated(TSNode node, const std::string &name) const {
+  std::string k = kind(node);
+  if (k == "object_creation_expression" || k == "new_expression") {
+    TSNode type = field(node, "type");
+    if (ts_node_is_null(type))
+      type = field(node, "constructor");
+    if (!ts_node_is_null(type) && text(type) == name)
+      return true;
+  }
+  uint32_t count = ts_node_named_child_count(node);
+  for (uint32_t i = 0; i < count; ++i)
+    if (isInstantiated(ts_node_named_child(node, i), name))
+      return true;
+  return false;
+}
+
 // The operator token: the `operator` field, or the first anonymous child.
 std::string CStyleImporter::operatorOf(TSNode node) {
   TSNode op = field(node, "operator");
@@ -131,7 +179,10 @@ Type CStyleImporter::boolType() { return BoolType::get(&context); }
 Type CStyleImporter::stringType() { return StringType::get(&context); }
 
 bool CStyleImporter::isSelf(const std::string &object) const {
-  return object == "this" || (!className.empty() && object == className);
+  // Inside a class with instances, `this` is the object instead.
+  if (object == "this")
+    return currentClass == nullptr;
+  return !className.empty() && object == className;
 }
 
 //===----------------------------------------------------------------------===//
@@ -174,11 +225,20 @@ OwningOpRef<ModuleOp> CStyleImporter::run(const TSLanguage *language,
   if (!diagnostics.hasErrors()) {
     if (!className.empty())
       module->setAttr(kClassNameAttr, builder.getStringAttr(className));
+    createClassOps();
     createGlobalOps();
     for (Global *global : globalOrder)
       importGlobal(*global);
+    for (auto &cls : classes)
+      for (auto &field : cls->fields)
+        importField(*field);
     for (Function *function : functionOrder)
       importFunction(*function);
+    for (auto &cls : classes)
+      for (auto &member : cls->members)
+        importFunction(*member);
+    if (!diagnostics.hasErrors())
+      reportUntypedNulls();
   }
 
   ts_tree_delete(tree);
@@ -215,6 +275,108 @@ CStyleImporter::Global &CStyleImporter::addGlobal(std::string name, TSNode decla
   return *slot;
 }
 
+CStyleImporter::ClassInfo &CStyleImporter::addClass(const std::string &name,
+                                                    TSNode declaration) {
+  if (findClass(name))
+    fail(declaration, "class '" + name + "' is declared twice");
+  auto cls = std::make_unique<ClassInfo>();
+  cls->name = name;
+  cls->declaration = declaration;
+  classes.push_back(std::move(cls));
+  return *classes.back();
+}
+
+CStyleImporter::ClassInfo *CStyleImporter::findClass(const std::string &name) const {
+  for (const auto &cls : classes)
+    if (cls->name == name)
+      return cls.get();
+  return nullptr;
+}
+
+Type CStyleImporter::classType(const std::string &name) { return ClassType::get(&context, name); }
+
+CStyleImporter::Field &CStyleImporter::addField(ClassInfo &cls, const std::string &name,
+                                                TSNode declaration, Type type,
+                                                TSNode initializer, bool isConst) {
+  if (cls.findField(name))
+    fail(declaration, "field '" + name + "' is declared twice");
+  auto field = std::make_unique<Field>();
+  field->name = name;
+  field->declaration = declaration;
+  field->type = type;
+  field->initializer = initializer;
+  field->isConst = isConst;
+  field->owner = &cls;
+  cls.fields.push_back(std::move(field));
+  return *cls.fields.back();
+}
+
+CStyleImporter::Function &CStyleImporter::addMethod(ClassInfo &cls, const std::string &name) {
+  auto method = std::make_unique<Function>();
+  method->name = name;
+  method->owner = &cls;
+  cls.methods[name].push_back(method.get());
+  cls.members.push_back(std::move(method));
+  return *cls.members.back();
+}
+
+CStyleImporter::Function &CStyleImporter::addConstructor(ClassInfo &cls) {
+  auto ctor = std::make_unique<Function>();
+  ctor->name = cls.name;
+  ctor->owner = &cls;
+  ctor->isCtor = true;
+  ctor->returnKnown = true;
+  cls.constructors.push_back(ctor.get());
+  cls.members.push_back(std::move(ctor));
+  return *cls.members.back();
+}
+
+// Fields keep their names as symbols. Methods and constructors take the next
+// free symbol, since Java lets a method share a field's name.
+void CStyleImporter::createClassOps() {
+  for (auto &cls : classes) {
+    cls->op = ClassOp::create(builder, loc(cls->declaration), cls->name);
+    cls->op.getMembers().push_back(new Block());
+    OpBuilder::InsertionGuard guard(builder);
+    builder.setInsertionPointToEnd(&cls->op.getMembers().front());
+    std::set<std::string> taken;
+    for (auto &field : cls->fields) {
+      taken.insert(field->name);
+      Type placeholder = field->type ? field->type : intType();
+      field->op = FieldOp::create(builder, loc(field->declaration), field->name, placeholder,
+                                  field->isConst);
+    }
+    for (auto &member : cls->members) {
+      std::string base = member->isCtor ? "__ctor" : member->name;
+      std::string symbol = base;
+      for (unsigned i = 1; taken.count(symbol); ++i)
+        symbol = base + "$" + std::to_string(i);
+      taken.insert(symbol);
+      member->symbol = symbol;
+      createFuncOp(*member);
+    }
+  }
+}
+
+void CStyleImporter::createFuncOp(Function &function) {
+  auto type = builder.getFunctionType(function.paramTypes, {});
+  if (function.returnKnown && function.returnType)
+    type = builder.getFunctionType(function.paramTypes, function.returnType);
+  function.op = FuncOp::create(builder, loc(function.declaration), function.symbol, type,
+                               ArrayAttr(), ArrayAttr(), /*entry=*/false, StringAttr(),
+                               /*ctor=*/function.isCtor);
+  if (function.isEntry)
+    function.op.setEntry(true);
+  if (function.symbol != function.name && !function.isCtor)
+    function.op.setSourceName(function.name);
+  if (function.isTopLevel)
+    function.op->setAttr(kTopLevelAttr, builder.getUnitAttr());
+  Block *block = new Block();
+  function.op.getBody().push_back(block);
+  for (Type param : function.paramTypes)
+    block->addArgument(param, function.op.getLoc());
+}
+
 // Creates every op up front so module order follows source order however the
 // bodies end up being imported.
 void CStyleImporter::createGlobalOps() {
@@ -223,23 +385,8 @@ void CStyleImporter::createGlobalOps() {
     global->op = GlobalOp::create(builder, loc(global->declaration), global->name, placeholder,
                                   global->isConst && !global->deferred);
   }
-  for (Function *function : functionOrder) {
-    auto type = builder.getFunctionType(function->paramTypes, {});
-    if (function->returnKnown && function->returnType)
-      type = builder.getFunctionType(function->paramTypes, function->returnType);
-    function->op = FuncOp::create(builder, loc(function->declaration), function->symbol, type,
-                                 ArrayAttr(), ArrayAttr(), /*entry=*/false, StringAttr());
-    if (function->isEntry)
-      function->op.setEntry(true);
-    if (function->symbol != function->name)
-      function->op.setSourceName(function->name);
-    if (function->isTopLevel)
-      function->op->setAttr(kTopLevelAttr, builder.getUnitAttr());
-    Block *block = new Block();
-    function->op.getBody().push_back(block);
-    for (Type param : function->paramTypes)
-      block->addArgument(param, function->op.getLoc());
-  }
+  for (Function *function : functionOrder)
+    createFuncOp(*function);
 }
 
 void CStyleImporter::importGlobal(Global &global) {
@@ -263,8 +410,11 @@ void CStyleImporter::importGlobal(Global &global) {
       region.push_back(block);
       builder.setInsertionPointToEnd(block);
       Value value = requiredExpr(global.initializer);
-      if (global.type && value.getType() != global.type)
+      if (global.type && !coerce(value, global.type))
         fail(global.initializer, "initialiser type does not match '" + global.name + "'");
+      if (isa<NullType>(value.getType()))
+        fail(global.initializer,
+             "cannot infer the type of '" + global.name + "' from null; it needs an annotation");
       global.type = value.getType();
       global.op.setType(global.type);
       if (global.deferred) {
@@ -286,6 +436,48 @@ void CStyleImporter::importGlobal(Global &global) {
   global.state = Global::State::Done;
 }
 
+void CStyleImporter::importField(Field &field) {
+  if (field.state == Field::State::Done)
+    return;
+  if (field.state == Field::State::InProgress)
+    fail(field.declaration, "initialiser of '" + field.name + "' refers to itself");
+  field.state = Field::State::InProgress;
+
+  OpBuilder::InsertionGuard guard(builder);
+  auto savedScopes = std::move(scopes);
+  Function *savedFunction = currentFunction;
+  ClassInfo *savedClass = currentClass;
+  scopes.clear();
+  scopes.emplace_back();
+  currentFunction = nullptr;
+  currentClass = field.owner;
+
+  try {
+    if (!ts_node_is_null(field.initializer)) {
+      Block *block = new Block();
+      field.op.getInit().push_back(block);
+      builder.setInsertionPointToEnd(block);
+      Value value = requiredExpr(field.initializer);
+      if (field.type && !coerce(value, field.type))
+        fail(field.initializer, "initialiser type does not match '" + field.name + "'");
+      if (isa<NullType>(value.getType()))
+        fail(field.initializer,
+             "cannot infer the type of '" + field.name + "' from null; it needs an annotation");
+      field.type = value.getType();
+      field.op.setType(field.type);
+      RegionResultOp::create(builder, loc(field.initializer), value);
+    }
+  } catch (const ImportFailure &) {
+    if (!field.type)
+      field.type = intType();
+  }
+
+  scopes = std::move(savedScopes);
+  currentFunction = savedFunction;
+  currentClass = savedClass;
+  field.state = Field::State::Done;
+}
+
 void CStyleImporter::importFunction(Function &function) {
   if (function.state != Function::State::Pending)
     return;
@@ -294,9 +486,11 @@ void CStyleImporter::importFunction(Function &function) {
   OpBuilder::InsertionGuard guard(builder);
   auto savedScopes = std::move(scopes);
   Function *savedFunction = currentFunction;
+  ClassInfo *savedClass = currentClass;
   scopes.clear();
   scopes.emplace_back();
   currentFunction = &function;
+  currentClass = function.owner;
 
   Block &block = function.op.getBody().front();
   builder.setInsertionPointToEnd(&block);
@@ -311,14 +505,21 @@ void CStyleImporter::importFunction(Function &function) {
     if (ts_node_is_null(function.body)) {
       for (TSNode node : function.statements)
         statement(node);
-    } else if (kind(function.body) == "block" || kind(function.body) == "statement_block") {
+    } else if (kind(function.body) == "block" || kind(function.body) == "statement_block" ||
+               kind(function.body) == "constructor_body") {
       blockContents(function.body);
     } else if (function.returnKnown && !function.returnType) {
       expr(function.body);
     } else {
       Value value = requiredExpr(function.body);
-      function.returnKnown = true;
-      function.returnType = value.getType();
+      if (function.returnKnown) {
+        coerce(value, function.returnType);
+      } else if (isa<NullType>(value.getType())) {
+        fail(function.body, "cannot infer a return type from null; add an annotation");
+      } else {
+        function.returnKnown = true;
+        function.returnType = value.getType();
+      }
       ReturnOp::create(builder, loc(function.body), value);
     }
   } catch (const ImportFailure &) {
@@ -333,6 +534,7 @@ void CStyleImporter::importFunction(Function &function) {
 
   scopes = std::move(savedScopes);
   currentFunction = savedFunction;
+  currentClass = savedClass;
   function.state = Function::State::Done;
 }
 
@@ -491,7 +693,7 @@ void CStyleImporter::forStatement(TSNode node) {
 void CStyleImporter::returnStatement(TSNode node) {
   if (!currentFunction)
     fail(node, "return outside a function");
-  auto children = namedChildren(node);
+  auto children = valueChildren(node);
   if (children.empty()) {
     if (!currentFunction->returnKnown)
       currentFunction->returnKnown = true;
@@ -499,6 +701,10 @@ void CStyleImporter::returnStatement(TSNode node) {
     return;
   }
   Value value = requiredExpr(children[0]);
+  if (currentFunction->returnKnown && currentFunction->returnType)
+    coerce(value, currentFunction->returnType);
+  if (!currentFunction->returnKnown && isa<NullType>(value.getType()))
+    fail(node, "cannot infer a return type from null; add an annotation");
   if (!currentFunction->returnKnown) {
     currentFunction->returnKnown = true;
     currentFunction->returnType = value.getType();
@@ -515,8 +721,9 @@ void CStyleImporter::declareVariable(TSNode node, const std::string &name, Type 
     Global &global = *globals[name];
     if (global.deferred && hasInit) {
       Value value = requiredExpr(initializer);
-      auto ref = GlobalRefOp::create(builder, loc(node), RefType::get(&context, value.getType()),
-                                     name);
+      Type type = global.type ? global.type : value.getType();
+      coerce(value, type);
+      auto ref = GlobalRefOp::create(builder, loc(node), RefType::get(&context, type), name);
       StoreOp::create(builder, loc(node), ref, value);
     }
     return;
@@ -525,9 +732,11 @@ void CStyleImporter::declareVariable(TSNode node, const std::string &name, Type 
   if (!type) {
     if (!init)
       fail(node, "cannot infer the type of '" + name + "'; it needs an annotation");
+    if (isa<NullType>(init.getType()))
+      fail(node, "cannot infer the type of '" + name + "' from null; it needs an annotation");
     type = init.getType();
   }
-  if (init && init.getType() != type)
+  if (init && !coerce(init, type))
     fail(node, "initialiser type does not match '" + name + "'");
   auto ref = VarOp::create(builder, loc(node), RefType::get(&context, type), name, init, isConst,
                            /*is_param=*/false);
@@ -587,6 +796,14 @@ Value CStyleImporter::expr(TSNode node) {
     return importCall(node);
   if (k == "field_access" || k == "member_expression" || k == "member_access_expression")
     return member(node);
+  if (k == "this")
+    return thisValue(node);
+  if (k == "null_literal" || k == "null")
+    return NullLitOp::create(builder, loc(node), NullType::get(&context));
+  if (k == "object_creation_expression" || k == "new_expression")
+    return newExpression(node);
+  if (k == "non_null_expression")
+    return expr(namedChildren(node).at(0));
   return importLanguageExpr(node);
 }
 
@@ -730,8 +947,14 @@ Value CStyleImporter::binary(TSNode node, const std::string &op, Value lhs, Valu
     return concat(l, lhs, rhs);
 
   if (op == "==" || op == "===" || op == "!=" || op == "!==") {
+    if (left != right && (coerce(lhs, right) || coerce(rhs, left))) {
+      left = lhs.getType();
+      right = rhs.getType();
+    }
     if (left != right)
       fail(node, "comparison between different types");
+    if (isa<NullType>(left))
+      fail(node, "comparing null with null is not supported");
     bool negate = op[0] == '!';
     if (isa<StringType>(left)) {
       Value equal = StrEqOp::create(builder, l, boolType(), lhs, rhs);
@@ -780,6 +1003,13 @@ Value CStyleImporter::toBoolean(TSNode node, Value value) {
     Value zero = IntLitOp::create(builder, l, type, int64Attr(builder, 0));
     return CmpOp::create(builder, l, "ne", value, zero);
   }
+  // An object is true when it is not null.
+  if (isa<ClassType>(type)) {
+    Value none = NullLitOp::create(builder, l, type);
+    return CmpOp::create(builder, l, "ne", value, none);
+  }
+  if (!isa<StringType>(type))
+    fail(node, "this value cannot be used as a condition");
   Value equal = StrEqOp::create(builder, l, boolType(), value, stringLiteral(l, ""));
   return NotOp::create(builder, l, boolType(), equal);
 }
@@ -838,6 +1068,16 @@ Value CStyleImporter::ternary(TSNode node) {
   Type thenType, elseType;
   regionResult(*thenRegion, field(node, "consequence"), false, &thenType);
   regionResult(*elseRegion, field(node, "alternative"), false, &elseType);
+  if (thenType != elseType) {
+    Value thenValue = cast<RegionResultOp>(thenRegion->front().back()).getValue();
+    Value elseValue = cast<RegionResultOp>(elseRegion->front().back()).getValue();
+    if (coerce(thenValue, elseType))
+      thenType = elseType;
+    else if (coerce(elseValue, thenType))
+      elseType = thenType;
+  }
+  if (isa<NullType>(thenType))
+    fail(node, "cannot infer the type of '?:' from null");
   if (thenType != elseType)
     fail(node, "both arms of '?:' must have the same type");
   state.addTypes(thenType);
@@ -901,7 +1141,7 @@ Value CStyleImporter::assignment(TSNode node) {
   Value value = requiredExpr(right);
   Type target = cast<RefType>(ref.getType()).getPointee();
   if (op == "=") {
-    if (value.getType() != target)
+    if (!coerce(value, target))
       fail(node, "assignment changes the variable's type");
     return StoreOp::create(builder, l, ref, value);
   }
@@ -931,6 +1171,8 @@ Value CStyleImporter::lookupRef(TSNode node, const std::string &name) {
     if (found != scope->end())
       return found->second.ref;
   }
+  if (currentClass && implicitThis() && currentClass->findField(name))
+    return fieldRef(node, thisValue(node), name);
   auto global = globals.find(name);
   if (global == globals.end())
     fail(node, "unknown identifier '" + name + "'");
@@ -967,40 +1209,37 @@ Value CStyleImporter::refOf(TSNode node) {
   if (k == "identifier")
     return lookupRef(node, text(node));
   if (k == "field_access" || k == "member_expression" || k == "member_access_expression") {
-    TSNode object = field(node, "object");
-    if (ts_node_is_null(object))
-      object = field(node, "expression");
-    TSNode name = field(node, "field");
-    if (ts_node_is_null(name))
-      name = field(node, "property");
-    if (ts_node_is_null(name))
-      name = field(node, "name");
-    if (isSelf(text(object)) && isGlobal(text(name)))
-      return lookupRef(name, text(name));
+    TSNode object = memberObject(node);
+    TSNode name = memberName(node);
+    if (!ts_node_is_null(object) && !ts_node_is_null(name)) {
+      if (isSelf(text(object)) && isGlobal(text(name)))
+        return lookupRef(name, text(name));
+      Value value = requiredExpr(object);
+      if (isa<ClassType>(value.getType()))
+        return fieldRef(node, value, text(name));
+    }
   }
   unsupported(node);
 }
 
 Value CStyleImporter::member(TSNode node) {
-  TSNode object = field(node, "object");
-  if (ts_node_is_null(object))
-    object = field(node, "expression");
-  TSNode name = field(node, "field");
-  if (ts_node_is_null(name))
-    name = field(node, "property");
-  if (ts_node_is_null(name))
-    name = field(node, "name");
+  TSNode object = memberObject(node);
+  TSNode name = memberName(node);
+  if (ts_node_is_null(object) || ts_node_is_null(name))
+    unsupported(node);
   std::string property = text(name);
 
   if (isSelf(text(object)) && isGlobal(property)) {
     Value ref = lookupRef(name, property);
     return LoadOp::create(builder, loc(node), cast<RefType>(ref.getType()).getPointee(), ref);
   }
-  if (property == "length" || property == "Length") {
-    Value value = requiredExpr(object);
-    if (isa<StringType>(value.getType()))
-      return StrLenOp::create(builder, loc(node), intType(), value);
+  Value value = requiredExpr(object);
+  if (isa<ClassType>(value.getType())) {
+    Value ref = fieldRef(node, value, property);
+    return LoadOp::create(builder, loc(node), cast<RefType>(ref.getType()).getPointee(), ref);
   }
+  if ((property == "length" || property == "Length") && isa<StringType>(value.getType()))
+    return StrLenOp::create(builder, loc(node), intType(), value);
   unsupported(node);
 }
 
@@ -1010,7 +1249,7 @@ std::vector<TSNode> CStyleImporter::argumentNodes(TSNode argumentList) {
     if (kind(child) == "argument") {
       if (!ts_node_is_null(field(child, "name")))
         fail(child, "named arguments are not supported");
-      auto inner = namedChildren(child);
+      auto inner = valueChildren(child);
       if (inner.size() != 1)
         fail(child, "ref, out and in arguments are not supported");
       out.push_back(inner[0]);
@@ -1021,8 +1260,50 @@ std::vector<TSNode> CStyleImporter::argumentNodes(TSNode argumentList) {
   return out;
 }
 
+bool CStyleImporter::coerce(Value &value, Type target) {
+  if (value.getType() == target)
+    return true;
+  if (isa<NullType>(value.getType()) && isa<ClassType>(target)) {
+    value.setType(target);
+    return true;
+  }
+  return false;
+}
+
+CStyleImporter::Function *CStyleImporter::resolveOverload(const std::vector<Function *> &candidates,
+                                                          std::vector<Value> &values) {
+  for (Function *candidate : candidates) {
+    if (candidate->paramTypes.size() != values.size())
+      continue;
+    bool matches = true;
+    for (size_t i = 0; i < values.size(); ++i) {
+      Type have = values[i].getType(), want = candidate->paramTypes[i];
+      matches = matches && (have == want || (isa<NullType>(have) && isa<ClassType>(want)));
+    }
+    if (matches) {
+      for (size_t i = 0; i < values.size(); ++i)
+        coerce(values[i], candidate->paramTypes[i]);
+      return candidate;
+    }
+  }
+  return nullptr;
+}
+
+Type CStyleImporter::returnTypeOf(TSNode node, Function &target) {
+  if (!target.returnKnown) {
+    if (target.state == Function::State::InProgress)
+      fail(node, "recursive function '" + target.name + "' needs a return type annotation");
+    importFunction(target);
+  }
+  return target.returnType;
+}
+
 Value CStyleImporter::callFunction(TSNode node, const std::string &name,
                                    std::vector<TSNode> arguments) {
+  // In Java and C#, a bare call inside a class may be a method of the class.
+  if (currentClass && implicitThis() && currentClass->methods.count(name))
+    return methodCall(node, thisValue(node), name, arguments);
+
   auto found = functions.find(name);
   if (found == functions.end())
     fail(node, "unknown function '" + name + "'");
@@ -1031,28 +1312,116 @@ Value CStyleImporter::callFunction(TSNode node, const std::string &name,
   for (TSNode argument : arguments)
     values.push_back(requiredExpr(argument));
 
-  Function *target = nullptr;
-  for (auto &candidate : found->second) {
-    if (candidate->paramTypes.size() != values.size())
-      continue;
-    bool matches = true;
-    for (size_t i = 0; i < values.size(); ++i)
-      matches = matches && candidate->paramTypes[i] == values[i].getType();
-    if (matches) {
-      target = candidate.get();
-      break;
-    }
-  }
+  std::vector<Function *> candidates;
+  for (auto &candidate : found->second)
+    candidates.push_back(candidate.get());
+  Function *target = resolveOverload(candidates, values);
   if (!target)
     fail(node, "no function '" + name + "' accepts these arguments");
 
-  if (!target->returnKnown) {
-    if (target->state == Function::State::InProgress)
-      fail(node, "recursive function '" + name + "' needs a return type annotation");
-    importFunction(*target);
-  }
-  Type result = target->returnType;
+  Type result = returnTypeOf(node, *target);
   auto call = CallOp::create(builder, loc(node), result ? TypeRange(result) : TypeRange(),
                              target->symbol, ValueRange(values));
   return result ? call.getResult() : Value();
+}
+
+//===----------------------------------------------------------------------===//
+// Objects
+//===----------------------------------------------------------------------===//
+
+Value CStyleImporter::thisValue(TSNode node) {
+  if (!currentClass)
+    fail(node, "'this' is only supported inside a class with instances");
+  return ThisOp::create(builder, loc(node), classType(currentClass->name));
+}
+
+Value CStyleImporter::fieldRef(TSNode node, Value object, const std::string &name) {
+  std::string owner = cast<ClassType>(object.getType()).getClassName().str();
+  ClassInfo *cls = findClass(owner);
+  Field *found = cls ? cls->findField(name) : nullptr;
+  if (!found)
+    fail(node, "class '" + owner + "' has no field '" + name + "'");
+  // Only an inferred type needs the initialiser imported first.
+  if (!found->type)
+    importField(*found);
+  return FieldRefOp::create(builder, loc(node), RefType::get(&context, found->type), object,
+                            name);
+}
+
+Value CStyleImporter::methodCall(TSNode node, Value receiver, const std::string &name,
+                                 std::vector<TSNode> arguments) {
+  std::string owner = cast<ClassType>(receiver.getType()).getClassName().str();
+  ClassInfo *cls = findClass(owner);
+  if (!cls || !cls->methods.count(name))
+    fail(node, "class '" + owner + "' has no method '" + name + "'");
+
+  std::vector<Value> values;
+  for (TSNode argument : arguments)
+    values.push_back(requiredExpr(argument));
+  Function *target = resolveOverload(cls->methods[name], values);
+  if (!target)
+    fail(node, "no method '" + owner + "." + name + "' accepts these arguments");
+
+  Type result = returnTypeOf(node, *target);
+  auto call = MethodCallOp::create(builder, loc(node), result ? TypeRange(result) : TypeRange(),
+                                   receiver, target->symbol, ValueRange(values));
+  return result ? call.getResult() : Value();
+}
+
+Value CStyleImporter::newObject(TSNode node, const std::string &name,
+                                std::vector<TSNode> arguments) {
+  ClassInfo *cls = findClass(name);
+  if (!cls)
+    fail(node, "unknown class '" + name + "'");
+  std::vector<Value> values;
+  for (TSNode argument : arguments)
+    values.push_back(requiredExpr(argument));
+
+  Type type = classType(name);
+  if (cls->constructors.empty()) {
+    if (!values.empty())
+      fail(node, "class '" + name + "' has no constructor that takes arguments");
+    return NewOp::create(builder, loc(node), type, FlatSymbolRefAttr(), ValueRange());
+  }
+  Function *target = resolveOverload(cls->constructors, values);
+  if (!target)
+    fail(node, "no constructor of '" + name + "' accepts these arguments");
+  return NewOp::create(builder, loc(node), type, FlatSymbolRefAttr::get(&context, target->symbol),
+                       ValueRange(values));
+}
+
+Value CStyleImporter::newExpression(TSNode node) {
+  TSNode type = field(node, "type");
+  if (ts_node_is_null(type))
+    type = field(node, "constructor");
+  if (ts_node_is_null(type))
+    unsupported(node);
+  for (TSNode child : namedChildren(node)) {
+    std::string k = kind(child);
+    if (k == "class_body")
+      fail(node, "anonymous classes are not supported");
+    if (k == "initializer_expression")
+      fail(node, "object initialisers are not supported");
+    if (k == "type_arguments")
+      fail(node, "generic classes are not supported");
+  }
+  if (kind(type) == "generic_type" || kind(type) == "generic_name")
+    fail(node, "generic classes are not supported");
+  TSNode args = field(node, "arguments");
+  return newObject(node, text(type),
+                   ts_node_is_null(args) ? std::vector<TSNode>{} : argumentNodes(args));
+}
+
+// A null whose class nothing determined, such as an argument to print.
+void CStyleImporter::reportUntypedNulls() {
+  module.walk([&](NullLitOp op) {
+    if (isa<ClassType>(op.getType()))
+      return;
+    unsigned line = 0, column = 0;
+    if (auto location = dyn_cast<FileLineColLoc>(op.getLoc())) {
+      line = location.getLine();
+      column = location.getColumn();
+    }
+    diagnostics.error("the class of this null cannot be determined", line, column);
+  });
 }

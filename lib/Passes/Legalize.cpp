@@ -6,6 +6,7 @@
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringSet.h"
 
+#include <map>
 #include <set>
 #include <string>
 
@@ -87,7 +88,8 @@ void removeUnreachableCode(ModuleOp module) {
 bool isDiscardable(Operation *op) {
   return isa<AddOp, SubOp, MulOp, DivOp, RemOp, NegOp, BitAndOp, BitOrOp, BitXorOp, BitNotOp,
              ShlOp, ShrOp, UShrOp, CmpOp, NotOp, IntLitOp, BoolLitOp, StrLitOp, StrConcatOp,
-             StrLenOp, StrEqOp, ToStringOp, LoadOp, GlobalRefOp>(op);
+             StrLenOp, StrEqOp, ToStringOp, LoadOp, GlobalRefOp, ThisOp, NullLitOp,
+             FieldRefOp>(op);
 }
 
 // `a + b;` is legal in TypeScript but not Java or C#. Operands that have side
@@ -129,6 +131,8 @@ std::string typeSuffix(Type type) {
     return "Int";
   if (isa<BoolType>(type))
     return "Bool";
+  if (auto cls = dyn_cast<ClassType>(type))
+    return cls.getClassName().str();
   return "String";
 }
 
@@ -168,7 +172,58 @@ void nameLocals(Block &block, std::set<std::string> visible, const TargetProfile
   }
 }
 
-void assignNames(ModuleOp module, const TargetProfile &target, Diagnostics &diagnostics) {
+// Names the fields and methods of one class. Constructors take the class's name.
+void assignMemberNames(ClassOp cls, const std::string &className, const TargetProfile &target,
+                       Diagnostics &diagnostics) {
+  MLIRContext *context = cls.getContext();
+  // C# rejects a member named after its class, and TypeScript reserves
+  // `constructor`.
+  std::set<std::string> fieldNames = {className, "constructor"};
+  std::set<std::string> methodNames = fieldNames;
+  auto rename = [&](Operation *op, const std::string &source, const std::string &name,
+                    std::set<std::string> &taken) {
+    if (name != source)
+      diagnostics.warning("'" + cls.getSymName().str() + "." + source + "' is emitted as '" +
+                          name + "'");
+    taken.insert(name);
+    op->setAttr(kEmitNameAttr, StringAttr::get(context, name));
+  };
+
+  for (FieldOp field : cls.getOps<FieldOp>()) {
+    std::string source = field.getSymName().str();
+    rename(field, source, uniqueName(legalName(source, target), fieldNames), fieldNames);
+  }
+  // Java keeps fields and methods apart; C# and TypeScript do not.
+  if (!target.separateFieldAndMethodNames)
+    methodNames.insert(fieldNames.begin(), fieldNames.end());
+
+  // Overloads share a name when the target has overloads.
+  std::map<std::string, std::string> overloadNames;
+  for (FuncOp func : cls.getOps<FuncOp>()) {
+    if (func.getCtor())
+      continue;
+    std::string source =
+        func.getSourceName() ? func.getSourceName()->str() : func.getSymName().str();
+    auto previous = overloadNames.find(source);
+    if (previous != overloadNames.end() && target.allowsOverloads) {
+      rename(func, source, previous->second, methodNames);
+      continue;
+    }
+    std::string name = legalName(source, target);
+    if (previous != overloadNames.end()) {
+      name = source;
+      for (Type type : func.getArgumentTypes())
+        name += typeSuffix(type);
+    }
+    name = uniqueName(name, methodNames);
+    if (previous == overloadNames.end())
+      overloadNames[source] = name;
+    rename(func, source, name, methodNames);
+  }
+}
+
+void assignNames(ModuleOp module, const TargetProfile &target, Diagnostics &diagnostics,
+                 const std::string &wrapperName) {
   MLIRContext *context = module.getContext();
   std::set<std::string> taken;
 
@@ -179,6 +234,18 @@ void assignNames(ModuleOp module, const TargetProfile &target, Diagnostics &diag
     taken.insert(name);
     op->setAttr(kEmitNameAttr, StringAttr::get(context, name));
   };
+
+  // Classes share the module's namespace, and in Java and C# sit beside the
+  // class that wraps the program.
+  if (target.wrapsInClass)
+    taken.insert(wrapperName);
+  for (ClassOp cls : module.getOps<ClassOp>()) {
+    std::string source = cls.getSymName().str();
+    rename(cls, source, uniqueName(legalName(source, target), taken));
+  }
+  for (ClassOp cls : module.getOps<ClassOp>())
+    assignMemberNames(cls, cast<StringAttr>(cls->getAttr(kEmitNameAttr)).str(), target,
+                      diagnostics);
 
   for (GlobalOp global : module.getOps<GlobalOp>()) {
     std::string source = global.getSymName().str();
@@ -203,6 +270,11 @@ void assignNames(ModuleOp module, const TargetProfile &target, Diagnostics &diag
     }
     rename(func, source, name);
   }
+
+  for (ClassOp cls : module.getOps<ClassOp>())
+    for (FuncOp func : cls.getOps<FuncOp>())
+      if (!func.getBody().empty())
+        nameLocals(func.getBody().front(), {}, target);
 
   for (FuncOp func : module.getOps<FuncOp>()) {
     if (func.getBody().empty())
@@ -243,14 +315,38 @@ void warnAboutIntegerModel(ModuleOp module, const TargetProfile &target,
                             "not preserved");
 }
 
+// A language without overloads, such as TypeScript, has one constructor per
+// class. Merging several into one is not attempted.
+void rejectConstructorOverloads(ModuleOp module, const TargetProfile &target,
+                                Diagnostics &diagnostics) {
+  if (target.allowsOverloads)
+    return;
+  for (ClassOp cls : module.getOps<ClassOp>()) {
+    unsigned count = 0;
+    for (FuncOp func : cls.getOps<FuncOp>())
+      count += func.getCtor() ? 1 : 0;
+    if (count < 2)
+      continue;
+    unsigned line = 0, column = 0;
+    if (auto location = dyn_cast<FileLineColLoc>(cls.getLoc())) {
+      line = location.getLine();
+      column = location.getColumn();
+    }
+    diagnostics.error("class '" + cls.getSymName().str() + "' has " + std::to_string(count) +
+                          " constructors, but the target language allows only one per class",
+                      line, column);
+  }
+}
+
 } // namespace
 
 void grand::legalizeForTarget(ModuleOp module, const TargetProfile &target,
-                              Diagnostics &diagnostics) {
+                              Diagnostics &diagnostics, const EmitOptions &options) {
+  rejectConstructorOverloads(module, target, diagnostics);
   removeUnreachableCode(module);
   removeDiscardedExpressions(module);
   warnAboutIntegerModel(module, target, diagnostics);
-  assignNames(module, target, diagnostics);
+  assignNames(module, target, diagnostics, wrapperClassName(module, options));
 
   module.walk([&](FuncOp func) {
     if (func.getEntry() && func->hasAttr(kTopLevelAttr) && !target.entryIsTopLevel)

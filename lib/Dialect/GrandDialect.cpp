@@ -1,6 +1,7 @@
 #include "grand/Dialect/GrandDialect.h"
 
 #include "mlir/IR/Builders.h"
+#include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/DialectImplementation.h"
 #include "mlir/Interfaces/FunctionImplementation.h"
 #include "llvm/ADT/StringSet.h"
@@ -74,6 +75,110 @@ void FuncOp::print(OpAsmPrinter &printer) {
 LogicalResult FuncOp::verify() {
   if (getFunctionType().getNumResults() > 1)
     return emitOpError("may return at most one value");
+  if (getCtor()) {
+    if (!isa<ClassOp>((*this)->getParentOp()))
+      return emitOpError("constructor must be inside a class");
+    if (getFunctionType().getNumResults() != 0)
+      return emitOpError("constructor cannot return a value");
+    if (getEntry())
+      return emitOpError("constructor cannot be the entry point");
+  }
+  if (getEntry() && isa<ClassOp>((*this)->getParentOp()))
+    return emitOpError("a method cannot be the entry point");
+  return success();
+}
+
+//===----------------------------------------------------------------------===//
+// Classes and objects
+//===----------------------------------------------------------------------===//
+
+// Classes live at module level, so references are resolved from there rather
+// than from the nearest symbol table, which may be a class.
+static ClassOp lookupClass(Operation *from, StringRef name) {
+  auto module = from->getParentOfType<ModuleOp>();
+  if (!module)
+    return nullptr;
+  return dyn_cast_or_null<ClassOp>(
+      SymbolTable::lookupSymbolIn(module, StringAttr::get(from->getContext(), name)));
+}
+
+static ClassOp lookupClass(Operation *op, Type type) {
+  auto classType = dyn_cast<ClassType>(type);
+  return classType ? lookupClass(op, classType.getClassName()) : nullptr;
+}
+
+static LogicalResult verifyCallTypes(Operation *op, FuncOp callee, ValueRange args,
+                                     TypeRange results) {
+  FunctionType type = callee.getFunctionType();
+  if (TypeRange(args) != TypeRange(type.getInputs()))
+    return op->emitOpError("argument types do not match '") << callee.getSymName() << "'";
+  if (results != TypeRange(type.getResults()))
+    return op->emitOpError("result type does not match '") << callee.getSymName() << "'";
+  return success();
+}
+
+LogicalResult FieldOp::verify() {
+  if (getInit().empty())
+    return success();
+  return verifyResultRegion(*this, getInit(), getType(), "init");
+}
+
+LogicalResult ThisOp::verify() {
+  // The receiver exists in methods, constructors and field initialisers.
+  Operation *owner = (*this)->getParentOp();
+  while (owner && !isa<FuncOp, FieldOp, GlobalOp, ClassOp, ModuleOp>(owner))
+    owner = owner->getParentOp();
+  auto cls = owner ? dyn_cast_or_null<ClassOp>(owner->getParentOp()) : nullptr;
+  if (!cls || !isa<FuncOp, FieldOp>(owner))
+    return emitOpError("must be inside a method, constructor or field initialiser");
+  if (cls.getInstanceType() != getType())
+    return emitOpError("type must be the enclosing class ") << cls.getInstanceType();
+  return success();
+}
+
+LogicalResult NewOp::verify() {
+  ClassOp cls = lookupClass(*this, getType());
+  if (!cls)
+    return emitOpError("unknown class ") << getType();
+  if (!getCtor()) {
+    for (auto func : cls.getOps<FuncOp>())
+      if (func.getCtor())
+        return emitOpError("must name one of the class's constructors");
+    if (!getArgs().empty())
+      return emitOpError("class without a constructor takes no arguments");
+    return success();
+  }
+  auto ctor = dyn_cast_or_null<FuncOp>(SymbolTable::lookupSymbolIn(cls, *getCtor()));
+  if (!ctor || !ctor.getCtor())
+    return emitOpError("'") << *getCtor() << "' is not a constructor of " << cls.getSymName();
+  return verifyCallTypes(*this, ctor, getArgs(), {});
+}
+
+LogicalResult FieldRefOp::verify() {
+  ClassOp cls = lookupClass(*this, getObject().getType());
+  if (!cls)
+    return emitOpError("unknown class ") << getObject().getType();
+  auto field = dyn_cast_or_null<FieldOp>(SymbolTable::lookupSymbolIn(cls, getFieldAttr()));
+  if (!field)
+    return emitOpError("class ") << cls.getSymName() << " has no field '" << getField() << "'";
+  if (getRef().getType().getPointee() != field.getType())
+    return emitOpError("reference type does not match the field's type");
+  return success();
+}
+
+LogicalResult MethodCallOp::verify() {
+  ClassOp cls = lookupClass(*this, getReceiver().getType());
+  if (!cls)
+    return emitOpError("unknown class ") << getReceiver().getType();
+  auto method = dyn_cast_or_null<FuncOp>(SymbolTable::lookupSymbolIn(cls, getMethodAttr()));
+  if (!method || method.getCtor())
+    return emitOpError("class ") << cls.getSymName() << " has no method '" << getMethod() << "'";
+  return verifyCallTypes(*this, method, getArgs(), (*this)->getResultTypes());
+}
+
+LogicalResult NullLitOp::verify() {
+  if (!isa<ClassType>(getType()))
+    return emitOpError("the class of this null was never determined");
   return success();
 }
 
@@ -137,6 +242,8 @@ LogicalResult CmpOp::verify() {
     return emitOpError("strings are compared with str_eq");
   if (isa<BoolType>(getLhs().getType()) && getPred() != "eq" && getPred() != "ne")
     return emitOpError("booleans support only eq and ne");
+  if (isa<ClassType>(getLhs().getType()) && getPred() != "eq" && getPred() != "ne")
+    return emitOpError("objects support only eq and ne, which compare references");
   return success();
 }
 
@@ -186,6 +293,8 @@ LogicalResult ContinueOp::verify() {
 }
 
 LogicalResult ToStringOp::verify() {
+  if (isa<ClassType>(getValue().getType()))
+    return emitOpError("objects have no portable string form");
   auto style = getBoolStyle();
   if (isa<BoolType>(getValue().getType())) {
     if (!style || (*style != "lower" && *style != "pascal"))

@@ -17,9 +17,32 @@ protected:
   std::string boolStyle() const override { return "lower"; }
   bool divisionCanBeFractional() const override { return true; }
 
+  bool implicitThis() const override { return false; }
+
+  static TSNode unexported(TSNode node) {
+    if (kind(node) == "export_statement") {
+      TSNode declaration = field(node, "declaration");
+      if (!ts_node_is_null(declaration))
+        return declaration;
+    }
+    return node;
+  }
+
   void collectDeclarations(TSNode root) override {
     std::vector<TSNode> statements;
     std::set<std::string> usedInFunctions;
+
+    // Every class is registered first so annotations can name any of them.
+    for (TSNode child : namedChildren(root)) {
+      TSNode declaration = unexported(child);
+      std::string k = kind(declaration);
+      if (k == "class_declaration")
+        addClass(text(field(declaration, "name")), declaration);
+      else if (k == "abstract_class_declaration")
+        fail(declaration, "abstract classes are not supported yet");
+      else if (k == "interface_declaration")
+        fail(declaration, "interfaces are not supported yet");
+    }
 
     for (TSNode child : namedChildren(root)) {
       if (kind(child) == "export_statement") {
@@ -28,7 +51,10 @@ protected:
           unsupported(child);
         child = declaration;
       }
-      if (kind(child) == "function_declaration") {
+      if (kind(child) == "class_declaration") {
+        classMembers(*findClass(text(field(child, "name"))), child);
+        collectIdentifiers(field(child, "body"), usedInFunctions);
+      } else if (kind(child) == "function_declaration") {
         function(child);
         collectIdentifiers(field(child, "body"), usedInFunctions);
       } else {
@@ -98,19 +124,93 @@ protected:
     Function &function = addFunction(text(field(node, "name")));
     function.declaration = node;
     function.body = field(node, "body");
-    for (TSNode param : namedChildren(field(node, "parameters"))) {
+    parameters(field(node, "parameters"), function);
+    returnType(node, function);
+  }
+
+  void parameters(TSNode list, Function &function) {
+    for (TSNode param : namedChildren(list)) {
       if (kind(param) != "required_parameter")
         unsupported(param);
+      for (TSNode child : namedChildren(param))
+        if (kind(child) == "accessibility_modifier" || kind(child) == "override_modifier")
+          fail(param, "parameter properties are not supported; declare the field and "
+                      "assign it in the constructor");
+      if (hasKeyword(param, "readonly"))
+        fail(param, "parameter properties are not supported; declare the field and assign "
+                    "it in the constructor");
       TSNode typeNode = field(param, "type");
       if (ts_node_is_null(typeNode))
         fail(param, "parameters need a type annotation");
       function.paramNames.push_back(text(field(param, "pattern")));
       function.paramTypes.push_back(parseType(typeNode));
     }
+  }
+
+  void returnType(TSNode node, Function &function) {
     TSNode returns = field(node, "return_type");
     if (!ts_node_is_null(returns)) {
       function.returnKnown = true;
       function.returnType = isVoid(returns) ? Type() : parseType(returns);
+    }
+  }
+
+  // True if `keyword` is one of the node's unnamed tokens, such as `static`.
+  static bool hasKeyword(TSNode node, const std::string &keyword) {
+    uint32_t count = ts_node_child_count(node);
+    for (uint32_t i = 0; i < count; ++i) {
+      TSNode child = ts_node_child(node, i);
+      if (!ts_node_is_named(child) && kind(child) == keyword)
+        return true;
+    }
+    return false;
+  }
+
+  void classMembers(ClassInfo &cls, TSNode node) {
+    for (TSNode child : namedChildren(node)) {
+      if (kind(child) == "class_heritage")
+        fail(child, "inheritance is not supported yet");
+      if (kind(child) == "type_parameters")
+        fail(child, "generic classes are not supported");
+    }
+    for (TSNode member : namedChildren(field(node, "body"))) {
+      std::string k = kind(member);
+      if (hasKeyword(member, "static"))
+        fail(member, "static members of a class with objects are not supported yet");
+      if (k == "public_field_definition") {
+        TSNode name = field(member, "name");
+        if (kind(name) != "property_identifier")
+          unsupported(name);
+        if (hasKeyword(member, "declare") || hasKeyword(member, "?") ||
+            hasKeyword(member, "!") || hasKeyword(member, "abstract"))
+          unsupported(member);
+        TSNode typeNode = field(member, "type");
+        TSNode value = field(member, "value");
+        if (ts_node_is_null(typeNode) && ts_node_is_null(value))
+          fail(member, "fields need a type annotation or an initialiser");
+        Type type = ts_node_is_null(typeNode) ? Type() : parseType(typeNode);
+        addField(cls, text(name), member, type, value, hasKeyword(member, "readonly"));
+      } else if (k == "method_definition") {
+        for (const char *keyword : {"get", "set", "async", "*"})
+          if (hasKeyword(member, keyword))
+            fail(member, "accessors, async and generator methods are not supported");
+        TSNode name = field(member, "name");
+        if (kind(name) != "property_identifier")
+          unsupported(name);
+        bool isCtor = text(name) == "constructor";
+        if (isCtor && !cls.constructors.empty())
+          fail(member, "a class can have only one constructor");
+        Function &method = isCtor ? addConstructor(cls) : addMethod(cls, text(name));
+        method.declaration = member;
+        method.body = field(member, "body");
+        parameters(field(member, "parameters"), method);
+        if (!isCtor)
+          returnType(member, method);
+      } else if (k == "method_signature") {
+        fail(member, "overload signatures are not supported");
+      } else {
+        unsupported(member);
+      }
     }
   }
 
@@ -129,7 +229,23 @@ protected:
       return boolType();
     if (name == "string")
       return stringType();
+    // `T | null` is how TypeScript spells an object reference that may be null.
+    size_t bar = name.find('|');
+    if (bar != std::string::npos) {
+      std::string left = trim(name.substr(0, bar)), right = trim(name.substr(bar + 1));
+      std::string other = left == "null" ? right : right == "null" ? left : "";
+      if (findClass(other))
+        return classType(other);
+    }
+    if (findClass(name))
+      return classType(name);
     fail(node, "unsupported type '" + name + "'");
+  }
+
+  static std::string trim(const std::string &value) {
+    size_t start = value.find_first_not_of(" \t\r\n");
+    size_t end = value.find_last_not_of(" \t\r\n");
+    return start == std::string::npos ? "" : value.substr(start, end - start + 1);
   }
 
   void importLocalDeclaration(TSNode node) override {
@@ -189,8 +305,11 @@ protected:
     }
     if (object == "Math" && method == "trunc" && args.size() == 1)
       return truncate(node, args[0]);
+    Value receiver = requiredExpr(objectNode);
+    if (isa<ClassType>(receiver.getType()))
+      return methodCall(node, receiver, method, args);
     if (method == "toString" && args.empty())
-      return toStringValue(l, requiredExpr(objectNode));
+      return toStringValue(l, receiver);
     unsupported(node);
   }
 
