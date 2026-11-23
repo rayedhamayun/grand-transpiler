@@ -75,3 +75,14 @@ Summary of Krzysztof Czarnecki's comments:
 ## Meeting 10 - November 9, 2026 (4:00 pm)
 - Submitted abstract for MP3
 - Set work to research difficult language conversions
+
+## Meeting 11 - November 16, 2026 (4:00 pm)
+- Shared difficult language conversions researched
+- Select 'any' type version in addition to level 2 features as the difficult language feature to attempt
+- Decided we will do this implementation next week
+
+## Meeting 12 - November 23, 2026 (4:00 pm)
+- Began implementation of classes/objects
+- Discussed architecture:
+    - Idea 1: we have N passes before conversion into the grand dialect (which may be feature flagged to add/remove features), then conversion into grand, then conversion out of grand. grand supports all features, but only uses whichever exist in the output language (all other features that may be in the input are expected to be stripped away by pre-transpilation passes). Afterwards, can do some post-transpilation passes (e.g., LLM passes for quality.)
+    - Idea 2: grand itself has the various feature flags and supports e.g, stripping dynamic types as common operations for languages that may not support certain features.
