@@ -144,12 +144,21 @@ std::string CLikeEmitter::memberName(Type classType, StringRef symbol) {
   return member ? nameOf(member, symbol) : symbol.str();
 }
 
+std::string CLikeEmitter::baseNameOf(ClassOp cls) {
+  ClassOp base = cls.getBaseClass();
+  return base ? classNameOf(base.getInstanceType()) : "";
+}
+
+Expr CLikeEmitter::instanceOf(const Expr &value, const std::string &className) {
+  return {operand(value, kPrecRelational) + " instanceof " + className, kPrecRelational};
+}
+
 std::string CLikeEmitter::resultTypeName(FuncOp func) {
   return func.getResultTypes().empty() ? "void" : typeName(func.getResultTypes().front());
 }
 
 void CLikeEmitter::emitClass(ClassOp cls) {
-  openBlock(classHeader(classNameOf(cls.getInstanceType())));
+  openBlock(classHeader(cls));
   bool first = true;
   emitClassMembers(cls, first);
   closeBlock();
@@ -189,6 +198,13 @@ void CLikeEmitter::emitClassMembers(ClassOp cls, bool &first) {
     if (!first)
       blank();
     first = false;
+    std::string annotation = methodAnnotation(func);
+    if (!annotation.empty())
+      line(annotation);
+    if (func.getIsAbstract()) {
+      line(methodHeader(func) + ";");
+      continue;
+    }
     openBlock(func.getCtor() ? constructorHeader(func) : methodHeader(func));
     emitStatements(func.getBody());
     closeBlock();
@@ -255,6 +271,11 @@ void CLikeEmitter::statement(Operation &op) {
       })
       .Case<ReturnOp>([&](ReturnOp ret) {
         line(ret.getValue() ? "return " + text(ret.getValue()) + ";" : "return;");
+      })
+      .Case<SuperInitOp>([&](SuperInitOp init) {
+        std::string text = superInitStatement(init);
+        if (!text.empty())
+          line(text + ";");
       })
       .Case<BreakOp>([&](BreakOp) { line("break;"); })
       .Case<ContinueOp>([&](ContinueOp) { line("continue;"); })
@@ -502,6 +523,26 @@ Expr CLikeEmitter::expressionOp(Operation *op) {
                 kPrecPostfix};
       })
       .Case<ThisOp>([&](ThisOp) -> Expr { return {"this"}; })
+      .Case<UpcastOp>([&](UpcastOp cast) -> Expr {
+        Expr value = expr(cast.getValue());
+        Operation *user = cast->hasOneUse() ? *cast->getUsers().begin() : nullptr;
+        if (user && isa<RegionResultOp>(user) && isa<TernaryOp>(user->getParentOp()))
+          return upcastInTernary(value, cast.getType());
+        return value;
+      })
+      .Case<DowncastOp>([&](DowncastOp cast) {
+        return downcast(expr(cast.getValue()), cast.getType());
+      })
+      .Case<InstanceOfOp>([&](InstanceOfOp test) {
+        return instanceOf(expr(test.getValue()),
+                          classNameOf(ClassType::get(test.getContext(), test.getCls())));
+      })
+      .Case<SuperCallOp>([&](SuperCallOp call) -> Expr {
+        Type owner = ClassType::get(call.getContext(), call.getMethod().getRootReference());
+        return {superKeyword() + "." + memberName(owner, call.getMethod().getLeafReference()) +
+                    "(" + argumentList(call.getArgs()) + ")",
+                kPrecPostfix};
+      })
       .Case<NullLitOp>([&](NullLitOp) -> Expr { return {"null"}; })
       .Case<NewOp>([&](NewOp o) -> Expr {
         return {"new " + classNameOf(o.getType()) + "(" + argumentList(o.getArgs()) + ")",

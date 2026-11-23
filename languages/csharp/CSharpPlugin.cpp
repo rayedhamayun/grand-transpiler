@@ -48,7 +48,39 @@ protected:
     return {target + ".ToString()"};
   }
 
-  std::string classHeader(const std::string &name) override { return "public class " + name; }
+  std::string classHeader(ClassOp cls) override {
+    std::string base = baseNameOf(cls);
+    return std::string("public ") + (cls.getIsAbstract() ? "abstract " : "") + "class " +
+           classNameOf(cls.getInstanceType()) + (base.empty() ? "" : " : " + base);
+  }
+
+  // The call moves into the constructor's header as `: base(...)`.
+  std::string superInitStatement(SuperInitOp) override { return ""; }
+  std::string superKeyword() const override { return "base"; }
+
+  Expr instanceOf(const Expr &value, const std::string &className) override {
+    std::string inner = value.precedence < kPrecRelational ? "(" + value.text + ")" : value.text;
+    return {inner + " is " + className, kPrecRelational};
+  }
+
+  Expr downcast(const Expr &value, Type target) override {
+    std::string inner = value.precedence < kPrecUnary ? "(" + value.text + ")" : value.text;
+    return {"(" + typeName(target) + ")" + inner, kPrecUnary};
+  }
+
+  // C# needs one arm of `?:` to convert to the other's type.
+  Expr upcastInTernary(const Expr &value, Type target) override {
+    return downcast(value, target);
+  }
+
+  // C# methods are virtual only when marked.
+  std::string dispatchModifier(FuncOp method) {
+    if (method.getIsAbstract())
+      return "abstract ";
+    if (isOverride(method))
+      return "override ";
+    return isOverridden(method) ? "virtual " : "";
+  }
 
   // `const` needs a compile-time constant; other constants are `static readonly`.
   std::string globalDeclaration(GlobalOp global, const std::string &visibility) {
@@ -72,14 +104,19 @@ protected:
 
   std::string constructorHeader(FuncOp ctor) override {
     auto cls = cast<ClassOp>(ctor->getParentOp());
-    return visibilityOf(ctor) + " " + classNameOf(cls.getInstanceType()) + "(" +
-           paramList(ctor, true) + ")";
+    std::string header = visibilityOf(ctor) + " " + classNameOf(cls.getInstanceType()) + "(" +
+                         paramList(ctor, true) + ")";
+    for (Operation &op : ctor.getBody().front())
+      if (auto init = dyn_cast<SuperInitOp>(op))
+        if (!init.getArgs().empty())
+          header += " : base(" + argumentList(init.getArgs()) + ")";
+    return header;
   }
 
   std::string methodHeader(FuncOp method) override {
     return visibilityOf(method) + (method.getIsStatic() ? " static " : " ") +
-           resultTypeName(method) + " " + nameOf(method, method.getSymName()) + "(" +
-           paramList(method, true) + ")";
+           dispatchModifier(method) + resultTypeName(method) + " " +
+           nameOf(method, method.getSymName()) + "(" + paramList(method, true) + ")";
   }
 
   void emitModule(ModuleOp module) override {
@@ -109,7 +146,7 @@ protected:
       closeBlock();
     }
     closeBlock();
-    for (ClassOp cls : module.getOps<ClassOp>()) {
+    for (ClassOp cls : classesBaseFirst(module)) {
       if (cls == merged)
         continue;
       blank();
@@ -121,6 +158,7 @@ protected:
 TargetProfile makeProfile() {
   TargetProfile profile;
   profile.wrapsInClass = true;
+  profile.fieldInitBeforeBase = true;
   profile.reservedEscapePrefix = "@";
   profile.reservedWords = {
       "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",

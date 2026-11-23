@@ -19,6 +19,14 @@ protected:
 
   bool implicitThis() const override { return false; }
 
+  // The generic `checkedCast` that translated TypeScript uses for checked
+  // casts. Reading it back makes its calls casts again.
+  bool castHelper = false;
+  bool isCastHelper(TSNode node) {
+    return kind(node) == "function_declaration" && text(field(node, "name")) == "checkedCast" &&
+           !ts_node_is_null(field(node, "type_parameters"));
+  }
+
   static TSNode unexported(TSNode node) {
     if (kind(node) == "export_statement") {
       TSNode declaration = field(node, "declaration");
@@ -36,10 +44,9 @@ protected:
     for (TSNode child : namedChildren(root)) {
       TSNode declaration = unexported(child);
       std::string k = kind(declaration);
-      if (k == "class_declaration")
-        addClass(text(field(declaration, "name")), declaration);
-      else if (k == "abstract_class_declaration")
-        fail(declaration, "abstract classes are not supported yet");
+      if (k == "class_declaration" || k == "abstract_class_declaration")
+        addClass(text(field(declaration, "name")), declaration).isAbstract =
+            k == "abstract_class_declaration";
       else if (k == "interface_declaration")
         fail(declaration, "interfaces are not supported yet");
     }
@@ -51,9 +58,11 @@ protected:
           unsupported(child);
         child = declaration;
       }
-      if (kind(child) == "class_declaration") {
+      if (kind(child) == "class_declaration" || kind(child) == "abstract_class_declaration") {
         classMembers(*findClass(text(field(child, "name"))), child);
         collectIdentifiers(field(child, "body"), usedInFunctions);
+      } else if (isCastHelper(child)) {
+        castHelper = true;
       } else if (kind(child) == "function_declaration") {
         function(child);
         collectIdentifiers(field(child, "body"), usedInFunctions);
@@ -175,10 +184,29 @@ protected:
     return "";
   }
 
+  // A derived constructor must start with `super(...)`, as Java and C# require.
+  void superConstructorCall(Function &ctor) {
+    auto statements = namedChildren(ctor.body);
+    if (statements.empty() || kind(statements[0]) != "expression_statement")
+      return;
+    TSNode call = namedChildren(statements[0]).at(0);
+    if (kind(call) != "call_expression" || kind(field(call, "function")) != "super")
+      return;
+    ctor.superCall = statements[0];
+    ctor.superArguments = argumentNodes(field(call, "arguments"));
+  }
+
   void classMembers(ClassInfo &cls, TSNode node) {
     for (TSNode child : namedChildren(node)) {
-      if (kind(child) == "class_heritage")
-        fail(child, "inheritance is not supported yet");
+      if (kind(child) == "class_heritage") {
+        for (TSNode clause : namedChildren(child)) {
+          if (kind(clause) != "extends_clause")
+            fail(clause, "interfaces are not supported yet");
+          cls.baseName = field(clause, "value");
+          if (kind(cls.baseName) != "identifier" || namedChildren(clause).size() != 1)
+            fail(clause, "a class may only extend a named class");
+        }
+      }
       if (kind(child) == "type_parameters")
         fail(child, "generic classes are not supported");
     }
@@ -224,6 +252,17 @@ protected:
         parameters(field(member, "parameters"), method);
         if (!isCtor)
           returnType(member, method);
+        if (isCtor)
+          superConstructorCall(method);
+      } else if (k == "abstract_method_signature") {
+        Function &method = addMethod(cls, text(field(member, "name")));
+        method.isAbstract = true;
+        method.visibility = visibility(member);
+        method.declaration = member;
+        parameters(field(member, "parameters"), method);
+        returnType(member, method);
+        if (!method.returnKnown)
+          fail(member, "abstract methods need a return type annotation");
       } else if (k == "method_signature") {
         fail(member, "overload signatures are not supported");
       } else {
@@ -294,8 +333,12 @@ protected:
     auto args = argumentNodes(field(node, "arguments"));
     Location l = loc(node);
 
+    if (kind(callee) == "super")
+      fail(node, "super(...) must be the first statement of the constructor");
     if (kind(callee) == "identifier") {
       std::string name = text(callee);
+      if (name == "checkedCast" && castHelper && args.size() == 2)
+        return castTo(node, args[1], args[0]);
       if (name == "String" && args.size() == 1)
         return toStringValue(l, requiredExpr(args[0]));
       return callFunction(node, name, args);
@@ -306,6 +349,8 @@ protected:
     TSNode objectNode = field(callee, "object");
     std::string object = text(objectNode);
     std::string method = text(field(callee, "property"));
+    if (kind(objectNode) == "super")
+      return superCall(node, method, args);
 
     if (object == "console" && method == "log") {
       // console.log separates its arguments with spaces.

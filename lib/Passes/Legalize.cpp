@@ -89,7 +89,7 @@ bool isDiscardable(Operation *op) {
   return isa<AddOp, SubOp, MulOp, DivOp, RemOp, NegOp, BitAndOp, BitOrOp, BitXorOp, BitNotOp,
              ShlOp, ShrOp, UShrOp, CmpOp, NotOp, IntLitOp, BoolLitOp, StrLitOp, StrConcatOp,
              StrLenOp, StrEqOp, ToStringOp, LoadOp, GlobalRefOp, ThisOp, NullLitOp,
-             FieldRefOp>(op);
+             FieldRefOp, UpcastOp, InstanceOfOp>(op);
 }
 
 // `a + b;` is legal in TypeScript but not Java or C#. Operands that have side
@@ -172,16 +172,81 @@ void nameLocals(Block &block, std::set<std::string> visible, const TargetProfile
   }
 }
 
-// Names the fields and methods of one class. Constructors take the class's name.
+std::string sourceNameOf(FuncOp func) {
+  return func.getSourceName() ? func.getSourceName()->str() : func.getSymName().str();
+}
+
+bool isPrivate(Operation *op) {
+  auto access = op->getAttrOfType<StringAttr>("access");
+  return access && access.getValue() == "private";
+}
+
+// The nearest base class method that `func` overrides: the same name and
+// parameter types, and neither static nor private.
+FuncOp overriddenMethod(ClassOp cls, FuncOp func) {
+  if (func.getCtor() || func.getIsStatic() || isPrivate(func))
+    return nullptr;
+  for (ClassOp base = cls.getBaseClass(); base; base = base.getBaseClass())
+    for (FuncOp candidate : base.getOps<FuncOp>())
+      if (!candidate.getCtor() && !candidate.getIsStatic() && !isPrivate(candidate) &&
+          sourceNameOf(candidate) == sourceNameOf(func) &&
+          candidate.getArgumentTypes() == func.getArgumentTypes())
+        return candidate;
+  return nullptr;
+}
+
+void markOverrides(ModuleOp module) {
+  for (ClassOp cls : classesBaseFirst(module))
+    for (FuncOp func : cls.getOps<FuncOp>())
+      if (FuncOp base = overriddenMethod(cls, func)) {
+        func->setAttr(kOverridesAttr, UnitAttr::get(module.getContext()));
+        base->setAttr(kOverriddenAttr, UnitAttr::get(module.getContext()));
+      }
+}
+
+// Names a class's members already hold, by kind, so a derived class can avoid
+// or share them.
+struct InheritedNames {
+  std::set<std::string> fields;
+  // Source name of each method to its printed name.
+  std::map<std::string, std::string> methods;
+};
+
+InheritedNames inheritedNames(ClassOp cls) {
+  InheritedNames names;
+  for (ClassOp base = cls.getBaseClass(); base; base = base.getBaseClass()) {
+    for (Operation &op : base.getMembers().front()) {
+      auto name = op.getAttrOfType<StringAttr>(kEmitNameAttr);
+      if (!name)
+        continue;
+      if (auto func = dyn_cast<FuncOp>(op))
+        names.methods.emplace(sourceNameOf(func), name.str());
+      else
+        names.fields.insert(name.str());
+    }
+  }
+  return names;
+}
+
+// Names the fields and methods of one class. Constructors take the class's
+// name. Base classes are named first: an override keeps the name of the
+// method it overrides.
 void assignMemberNames(ClassOp cls, const std::string &className, const TargetProfile &target,
                        Diagnostics &diagnostics, const std::set<std::string> &reserved) {
   MLIRContext *context = cls.getContext();
+  InheritedNames inherited = inheritedNames(cls);
   // C# rejects a member named after its class, and TypeScript reserves
   // `constructor`.
   std::set<std::string> fieldNames = reserved;
   fieldNames.insert(className);
   fieldNames.insert("constructor");
+  fieldNames.insert(inherited.fields.begin(), inherited.fields.end());
   std::set<std::string> methodNames = fieldNames;
+  for (const auto &method : inherited.methods) {
+    methodNames.insert(method.second);
+    if (!target.separateFieldAndMethodNames)
+      fieldNames.insert(method.second);
+  }
   auto rename = [&](Operation *op, const std::string &source, const std::string &name,
                     std::set<std::string> &taken) {
     if (name != source)
@@ -204,12 +269,15 @@ void assignMemberNames(ClassOp cls, const std::string &className, const TargetPr
     methodNames.insert(fieldNames.begin(), fieldNames.end());
 
   // Overloads share a name when the target has overloads.
-  std::map<std::string, std::string> overloadNames;
+  std::map<std::string, std::string> overloadNames = inherited.methods;
   for (FuncOp func : cls.getOps<FuncOp>()) {
     if (func.getCtor())
       continue;
-    std::string source =
-        func.getSourceName() ? func.getSourceName()->str() : func.getSymName().str();
+    std::string source = sourceNameOf(func);
+    if (FuncOp base = overriddenMethod(cls, func)) {
+      rename(func, source, cast<StringAttr>(base->getAttr(kEmitNameAttr)).str(), methodNames);
+      continue;
+    }
     auto previous = overloadNames.find(source);
     if (previous != overloadNames.end() && target.allowsOverloads) {
       rename(func, source, previous->second, methodNames);
@@ -283,7 +351,7 @@ void assignNames(ModuleOp module, const TargetProfile &target, Diagnostics &diag
   }
 
   // The merged class shares the wrapper with the module's functions and globals.
-  for (ClassOp cls : module.getOps<ClassOp>())
+  for (ClassOp cls : classesBaseFirst(module))
     assignMemberNames(cls, cast<StringAttr>(cls->getAttr(kEmitNameAttr)).str(), target,
                       diagnostics, cls == merged ? taken : std::set<std::string>());
 
@@ -331,6 +399,34 @@ void warnAboutIntegerModel(ModuleOp module, const TargetProfile &target,
                             "not preserved");
 }
 
+// C# runs a derived class's field initialisers before the base constructor;
+// Java and TypeScript run them after it. A base constructor that calls a
+// method could see the difference.
+void warnAboutInitialisationOrder(ModuleOp module, const TargetProfile &target,
+                                  Diagnostics &diagnostics) {
+  auto source = module->getAttrOfType<StringAttr>(kSourceLanguageAttr);
+  bool sourceFirst = source && source.getValue() == "csharp";
+  if (!source || sourceFirst == target.fieldInitBeforeBase)
+    return;
+  for (ClassOp cls : module.getOps<ClassOp>()) {
+    bool initialises = false;
+    for (FieldOp field : cls.getOps<FieldOp>())
+      initialises = initialises || !field.getInit().empty();
+    if (!initialises)
+      continue;
+    bool callsMethod = false;
+    for (ClassOp base = cls.getBaseClass(); base; base = base.getBaseClass())
+      for (FuncOp func : base.getOps<FuncOp>())
+        if (func.getCtor())
+          func.walk([&](MethodCallOp) { callsMethod = true; });
+    if (callsMethod)
+      diagnostics.warning("field initialisers of '" + cls.getSymName().str() +
+                          "' run before its base constructor in C# but after it in Java and "
+                          "TypeScript; the base constructor calls a method that may see the "
+                          "difference");
+  }
+}
+
 // A language without overloads, such as TypeScript, has one constructor per
 // class. Merging several into one is not attempted.
 void rejectConstructorOverloads(ModuleOp module, const TargetProfile &target,
@@ -362,6 +458,8 @@ void grand::legalizeForTarget(ModuleOp module, const TargetProfile &target,
   removeUnreachableCode(module);
   removeDiscardedExpressions(module);
   warnAboutIntegerModel(module, target, diagnostics);
+  warnAboutInitialisationOrder(module, target, diagnostics);
+  markOverrides(module);
   assignNames(module, target, diagnostics, wrapperClassName(module, options));
 
   module.walk([&](FuncOp func) {

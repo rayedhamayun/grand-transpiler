@@ -81,8 +81,9 @@ TSNode CStyleImporter::memberObject(TSNode node) {
   TSNode object = field(node, "object");
   if (ts_node_is_null(object))
     object = field(node, "expression");
+  // C# leaves `this` and `base` unnamed.
   if (ts_node_is_null(object) && ts_node_child_count(node) > 0 &&
-      kind(ts_node_child(node, 0)) == "this")
+      (kind(ts_node_child(node, 0)) == "this" || kind(ts_node_child(node, 0)) == "base"))
     object = ts_node_child(node, 0);
   return object;
 }
@@ -219,6 +220,13 @@ OwningOpRef<ModuleOp> CStyleImporter::run(const TSLanguage *language,
   if (!diagnostics.hasErrors()) {
     try {
       collectDeclarations(root);
+    } catch (const ImportFailure &) {
+    }
+  }
+  if (!diagnostics.hasErrors()) {
+    try {
+      resolveBases();
+      checkHierarchy();
     } catch (const ImportFailure &) {
     }
   }
@@ -381,7 +389,9 @@ CStyleImporter::Function &CStyleImporter::addConstructor(ClassInfo &cls) {
 // free symbol, since Java lets a method share a field's name.
 void CStyleImporter::createClassOps() {
   for (auto &cls : classes) {
-    cls->op = ClassOp::create(builder, loc(cls->declaration), cls->name);
+    FlatSymbolRefAttr base =
+        cls->base ? FlatSymbolRefAttr::get(&context, cls->base->name) : FlatSymbolRefAttr();
+    cls->op = ClassOp::create(builder, loc(cls->declaration), cls->name, base, cls->isAbstract);
     cls->op.getMembers().push_back(new Block());
     OpBuilder::InsertionGuard guard(builder);
     builder.setInsertionPointToEnd(&cls->op.getMembers().front());
@@ -417,13 +427,18 @@ void CStyleImporter::createFuncOp(Function &function) {
   function.op = FuncOp::create(builder, loc(function.declaration), function.symbol, type,
                                ArrayAttr(), ArrayAttr(), /*entry=*/false, StringAttr(),
                                /*ctor=*/function.isCtor, /*is_static=*/function.isStatic,
-                               visibilityAttr(function.visibility));
+                               visibilityAttr(function.visibility),
+                               /*is_abstract=*/function.isAbstract);
   if (function.isEntry)
     function.op.setEntry(true);
   if (function.symbol != function.name && !function.isCtor)
     function.op.setSourceName(function.name);
   if (function.isTopLevel)
     function.op->setAttr(kTopLevelAttr, builder.getUnitAttr());
+  // An abstract method's block only binds its parameters; MLIR cannot print
+  // an empty one.
+  if (function.isAbstract && function.paramTypes.empty())
+    return;
   Block *block = new Block();
   function.op.getBody().push_back(block);
   for (Type param : function.paramTypes)
@@ -543,6 +558,10 @@ void CStyleImporter::importField(Field &field) {
 void CStyleImporter::importFunction(Function &function) {
   if (function.state != Function::State::Pending)
     return;
+  if (function.op.getBody().empty()) {
+    function.state = Function::State::Done;
+    return;
+  }
   function.state = Function::State::InProgress;
 
   OpBuilder::InsertionGuard guard(builder);
@@ -566,6 +585,8 @@ void CStyleImporter::importFunction(Function &function) {
   }
 
   try {
+    if (function.isCtor && function.owner->base)
+      importSuperInit(function);
     if (ts_node_is_null(function.body)) {
       for (TSNode node : function.statements)
         statement(node);
@@ -632,6 +653,9 @@ void CStyleImporter::importInto(Region &region, TSNode node) {
 
 void CStyleImporter::statement(TSNode node) {
   try {
+    if (currentFunction && !ts_node_is_null(currentFunction->superCall) &&
+        ts_node_eq(node, currentFunction->superCall))
+      return;
     std::string k = kind(node);
     if (k == "block" || k == "statement_block") {
       statementBody(node);
@@ -844,6 +868,8 @@ Value CStyleImporter::expr(TSNode node) {
       return logical(node, /*coerce=*/false);
     if (op == "/")
       return divide(node, field(node, "left"), field(node, "right"));
+    if (op == "instanceof")
+      return instanceOf(node, requiredExpr(field(node, "left")), field(node, "right"));
     if (Value special = importSpecialBinary(node))
       return special;
     Value lhs = requiredExpr(field(node, "left"));
@@ -870,6 +896,25 @@ Value CStyleImporter::expr(TSNode node) {
     return newExpression(node);
   if (k == "non_null_expression")
     return expr(namedChildren(node).at(0));
+  if (k == "cast_expression")
+    return castTo(node, field(node, "type"), field(node, "value"));
+  if (k == "as_expression") {
+    auto children = namedChildren(node);
+    return castTo(node, children.at(1), children.at(0));
+  }
+  if (k == "instanceof_expression") {
+    if (!ts_node_is_null(field(node, "name")) || !ts_node_is_null(field(node, "pattern")))
+      fail(node, "instanceof patterns are not supported");
+    return instanceOf(node, requiredExpr(field(node, "left")), field(node, "right"));
+  }
+  if (k == "super" || k == "base") {
+    // A field reached through super is the object's own field.
+    Value self = thisValue(node);
+    if (!currentClass->base)
+      fail(node, "'" + text(node) + "' needs a base class");
+    coerce(self, classType(currentClass->base->name));
+    return self;
+  }
   return importLanguageExpr(node);
 }
 
@@ -1017,6 +1062,13 @@ Value CStyleImporter::binary(TSNode node, const std::string &op, Value lhs, Valu
       left = lhs.getType();
       right = rhs.getType();
     }
+    if (left != right) {
+      if (Type base = commonBase(left, right)) {
+        coerce(lhs, base);
+        coerce(rhs, base);
+        left = right = base;
+      }
+    }
     if (left != right)
       fail(node, "comparison between different types");
     if (isa<NullType>(left))
@@ -1137,10 +1189,15 @@ Value CStyleImporter::ternary(TSNode node) {
   if (thenType != elseType) {
     Value thenValue = cast<RegionResultOp>(thenRegion->front().back()).getValue();
     Value elseValue = cast<RegionResultOp>(elseRegion->front().back()).getValue();
-    if (coerce(thenValue, elseType))
+    if (coerce(thenValue, elseType)) {
       thenType = elseType;
-    else if (coerce(elseValue, thenType))
+    } else if (coerce(elseValue, thenType)) {
       elseType = thenType;
+    } else if (Type base = commonBase(thenType, elseType)) {
+      coerce(thenValue, base);
+      coerce(elseValue, base);
+      thenType = elseType = base;
+    }
   }
   if (isa<NullType>(thenType))
     fail(node, "cannot infer the type of '?:' from null");
@@ -1238,12 +1295,12 @@ Value CStyleImporter::lookupRef(TSNode node, const std::string &name) {
       return found->second.ref;
   }
   if (currentClass && implicitThis()) {
-    if (currentClass->findField(name)) {
+    if (lookupField(currentClass, name)) {
       if (staticContext)
         fail(node, "instance field '" + name + "' cannot be used in a static method");
       return fieldRef(node, thisValue(node), name);
     }
-    if (currentClass->findStatic(name))
+    if (lookupStatic(currentClass, name))
       return staticRef(node, *currentClass, name);
   }
   auto global = globals.find(name);
@@ -1346,23 +1403,105 @@ bool CStyleImporter::coerce(Value &value, Type target) {
     value.setType(target);
     return true;
   }
+  if (!isAssignable(value.getType(), target))
+    return false;
+  // An upcast goes just before the value's one use, if it has one, so values
+  // already placed in a region can be converted too.
+  OpBuilder::InsertionGuard guard(builder);
+  Operation *user = value.hasOneUse() ? *value.getUsers().begin() : nullptr;
+  if (user)
+    builder.setInsertionPoint(user);
+  Value cast = UpcastOp::create(builder, value.getLoc(), target, value);
+  if (user)
+    user->replaceUsesOfWith(value, cast);
+  value = cast;
+  return true;
+}
+
+CStyleImporter::ClassInfo *CStyleImporter::classOfType(Type type) const {
+  auto cls = dyn_cast<ClassType>(type);
+  return cls ? findClass(cls.getClassName().str()) : nullptr;
+}
+
+bool CStyleImporter::isAssignable(Type from, Type to) const {
+  if (from == to)
+    return true;
+  if (isa<NullType>(from))
+    return isa<ClassType>(to);
+  ClassInfo *derived = classOfType(from), *base = classOfType(to);
+  if (!derived || !base)
+    return false;
+  for (ClassInfo *cls = derived; cls; cls = cls->base)
+    if (cls == base)
+      return true;
   return false;
+}
+
+Type CStyleImporter::commonBase(Type a, Type b) const {
+  ClassInfo *left = classOfType(a);
+  if (!left || !classOfType(b))
+    return nullptr;
+  for (ClassInfo *cls = left; cls; cls = cls->base)
+    if (isAssignable(b, ClassType::get(&context, cls->name)))
+      return ClassType::get(&context, cls->name);
+  return nullptr;
+}
+
+CStyleImporter::Field *CStyleImporter::lookupField(ClassInfo *cls, const std::string &name,
+                                                   ClassInfo **owner) const {
+  for (; cls; cls = cls->base)
+    if (Field *found = cls->findField(name)) {
+      if (owner)
+        *owner = cls;
+      return found;
+    }
+  return nullptr;
+}
+
+CStyleImporter::Global *CStyleImporter::lookupStatic(ClassInfo *cls,
+                                                     const std::string &name) const {
+  for (; cls; cls = cls->base)
+    if (Global *found = cls->findStatic(name))
+      return found;
+  return nullptr;
+}
+
+// Nearest first, so an override hides the method it overrides.
+std::vector<CStyleImporter::Function *>
+CStyleImporter::lookupMethods(ClassInfo *cls, const std::string &name) const {
+  std::vector<Function *> out;
+  for (; cls; cls = cls->base) {
+    auto found = cls->methods.find(name);
+    if (found == cls->methods.end())
+      continue;
+    for (Function *candidate : found->second) {
+      bool hidden = false;
+      for (Function *nearer : out)
+        hidden = hidden || nearer->paramTypes == candidate->paramTypes;
+      if (!hidden)
+        out.push_back(candidate);
+    }
+  }
+  return out;
 }
 
 CStyleImporter::Function *CStyleImporter::resolveOverload(const std::vector<Function *> &candidates,
                                                           std::vector<Value> &values) {
-  for (Function *candidate : candidates) {
-    if (candidate->paramTypes.size() != values.size())
-      continue;
-    bool matches = true;
-    for (size_t i = 0; i < values.size(); ++i) {
-      Type have = values[i].getType(), want = candidate->paramTypes[i];
-      matches = matches && (have == want || (isa<NullType>(have) && isa<ClassType>(want)));
-    }
-    if (matches) {
-      for (size_t i = 0; i < values.size(); ++i)
-        coerce(values[i], candidate->paramTypes[i]);
-      return candidate;
+  // An exact match wins over one that needs nulls typed or objects upcast.
+  for (bool exact : {true, false}) {
+    for (Function *candidate : candidates) {
+      if (candidate->paramTypes.size() != values.size())
+        continue;
+      bool matches = true;
+      for (size_t i = 0; i < values.size(); ++i) {
+        Type have = values[i].getType(), want = candidate->paramTypes[i];
+        matches = matches && (exact ? have == want : isAssignable(have, want));
+      }
+      if (matches) {
+        for (size_t i = 0; i < values.size(); ++i)
+          coerce(values[i], candidate->paramTypes[i]);
+        return candidate;
+      }
     }
   }
   return nullptr;
@@ -1380,7 +1519,7 @@ Type CStyleImporter::returnTypeOf(TSNode node, Function &target) {
 Value CStyleImporter::callFunction(TSNode node, const std::string &name,
                                    std::vector<TSNode> arguments) {
   // In Java and C#, a bare call inside a class may be a method of the class.
-  if (currentClass && implicitThis() && currentClass->methods.count(name))
+  if (currentClass && implicitThis() && !lookupMethods(currentClass, name).empty())
     return callMember(node, *currentClass, Value(), name, arguments, /*bare=*/true);
 
   auto found = functions.find(name);
@@ -1418,13 +1557,14 @@ Value CStyleImporter::thisValue(TSNode node) {
 
 Value CStyleImporter::fieldRef(TSNode node, Value object, const std::string &name) {
   std::string owner = cast<ClassType>(object.getType()).getClassName().str();
-  ClassInfo *cls = findClass(owner);
-  Field *found = cls ? cls->findField(name) : nullptr;
+  ClassInfo *declaring = nullptr;
+  Field *found = lookupField(findClass(owner), name, &declaring);
   if (!found)
     fail(node, "class '" + owner + "' has no field '" + name + "'");
   // Only an inferred type needs the initialiser imported first.
   if (!found->type)
     importField(*found);
+  coerce(object, classType(declaring->name));
   return FieldRefOp::create(builder, loc(node), RefType::get(&context, found->type), object,
                             name);
 }
@@ -1441,14 +1581,14 @@ Value CStyleImporter::methodCall(TSNode node, Value receiver, const std::string 
 Value CStyleImporter::callMember(TSNode node, ClassInfo &cls, Value receiver,
                                  const std::string &name, std::vector<TSNode> arguments,
                                  bool bare) {
-  auto found = cls.methods.find(name);
-  if (found == cls.methods.end())
+  std::vector<Function *> candidates = lookupMethods(&cls, name);
+  if (candidates.empty())
     fail(node, "class '" + cls.name + "' has no method '" + name + "'");
 
   std::vector<Value> values;
   for (TSNode argument : arguments)
     values.push_back(requiredExpr(argument));
-  Function *target = resolveOverload(found->second, values);
+  Function *target = resolveOverload(candidates, values);
   if (!target)
     fail(node, "no method '" + cls.name + "." + name + "' accepts these arguments");
   Type result = returnTypeOf(node, *target);
@@ -1459,7 +1599,7 @@ Value CStyleImporter::callMember(TSNode node, ClassInfo &cls, Value receiver,
   if (target->isStatic) {
     if (receiver)
       fail(node, "static method '" + cls.name + "." + name + "' must be called through its class");
-    auto callee = SymbolRefAttr::get(&context, cls.name,
+    auto callee = SymbolRefAttr::get(&context, target->owner->name,
                                      {FlatSymbolRefAttr::get(&context, target->symbol)});
     auto call = CallOp::create(builder, loc(node), results, callee, ValueRange(values));
     return result ? call.getResult() : Value();
@@ -1471,6 +1611,7 @@ Value CStyleImporter::callMember(TSNode node, ClassInfo &cls, Value receiver,
       fail(node, "instance method '" + name + "' cannot be called from a static method");
     receiver = thisValue(node);
   }
+  coerce(receiver, classType(target->owner->name));
   auto call = MethodCallOp::create(builder, loc(node), results, receiver, target->symbol,
                                    ValueRange(values));
   return result ? call.getResult() : Value();
@@ -1498,14 +1639,15 @@ bool CStyleImporter::tryClassCall(TSNode node, TSNode object, const std::string 
 }
 
 Value CStyleImporter::staticRef(TSNode node, ClassInfo &cls, const std::string &name) {
-  Global *global = cls.findStatic(name);
+  Global *global = lookupStatic(&cls, name);
   if (!global) {
-    if (cls.findField(name))
+    if (lookupField(&cls, name))
       fail(node, "'" + cls.name + "." + name + "' is not static; use it on an object");
     fail(node, "class '" + cls.name + "' has no static field '" + name + "'");
   }
   importGlobal(*global);
-  auto ref = SymbolRefAttr::get(&context, cls.name, {FlatSymbolRefAttr::get(&context, name)});
+  auto ref = SymbolRefAttr::get(&context, global->owner->name,
+                                {FlatSymbolRefAttr::get(&context, name)});
   return GlobalRefOp::create(builder, loc(node), RefType::get(&context, global->type), ref);
 }
 
@@ -1514,6 +1656,8 @@ Value CStyleImporter::newObject(TSNode node, const std::string &name,
   ClassInfo *cls = findClass(name);
   if (!cls)
     fail(node, "unknown class '" + name + "'");
+  if (cls->isAbstract)
+    fail(node, "cannot create an object of abstract class '" + name + "'");
   std::vector<Value> values;
   for (TSNode argument : arguments)
     values.push_back(requiredExpr(argument));
@@ -1565,4 +1709,161 @@ void CStyleImporter::reportUntypedNulls() {
     }
     diagnostics.error("the class of this null cannot be determined", line, column);
   });
+}
+
+//===----------------------------------------------------------------------===//
+// Inheritance
+//===----------------------------------------------------------------------===//
+
+void CStyleImporter::resolveBases() {
+  for (auto &cls : classes) {
+    if (ts_node_is_null(cls->baseName))
+      continue;
+    std::string name = text(cls->baseName);
+    cls->base = findClass(name);
+    if (!cls->base)
+      fail(cls->baseName, "unknown base class '" + name + "'");
+  }
+  for (auto &cls : classes) {
+    ClassInfo *walk = cls->base;
+    for (size_t depth = 0; walk; walk = walk->base, ++depth)
+      if (walk == cls.get() || depth > classes.size())
+        fail(cls->baseName, "inheritance cycle through '" + cls->name + "'");
+  }
+}
+
+// Rules that only hold across classes, checked once all members are known.
+void CStyleImporter::checkHierarchy() {
+  for (auto &cls : classes) {
+    if (!cls->base)
+      continue;
+    // A derived class without a constructor gets one that calls the base
+    // constructor without arguments. TypeScript instead inherits the base's.
+    if (cls->constructors.empty()) {
+      ClassInfo *ancestor = cls->base;
+      while (ancestor && ancestor->constructors.empty())
+        ancestor = ancestor->base;
+      bool hasDefault = !ancestor;
+      if (ancestor)
+        for (Function *ctor : ancestor->constructors)
+          hasDefault = hasDefault || ctor->paramTypes.empty();
+      if (!hasDefault)
+        fail(cls->declaration, "'" + cls->name + "' needs a constructor, since '" +
+                                   ancestor->name + "' has none without parameters");
+    }
+    for (auto &field : cls->fields)
+      if (lookupField(cls->base, field->name) || lookupStatic(cls->base, field->name))
+        fail(field->declaration, "field '" + field->name + "' hides a field of a base class, "
+                                 "which is not supported");
+    for (auto &member : cls->members) {
+      if (member->isCtor || member->isStatic)
+        continue;
+      Function *overridden = nullptr;
+      for (Function *candidate : lookupMethods(cls->base, member->name))
+        if (!candidate->isStatic && candidate->paramTypes == member->paramTypes)
+          overridden = candidate;
+      if (!overridden || !overridesAreExplicit())
+        continue;
+      // C# hides a base method unless both sides opt in to overriding.
+      if (!member->isOverride)
+        fail(member->declaration, "'" + member->name + "' hides a method of '" +
+                                      overridden->owner->name +
+                                      "'; hiding is not supported, so mark it override");
+      if (!overridden->isVirtual && !overridden->isAbstract && !overridden->isOverride)
+        fail(member->declaration, "'" + member->name + "' overrides a method of '" +
+                                      overridden->owner->name + "' that is not virtual");
+    }
+    if (!cls->isAbstract)
+      for (ClassInfo *ancestor = cls->base; ancestor; ancestor = ancestor->base)
+        for (auto &member : ancestor->members) {
+          if (!member->isAbstract)
+            continue;
+          bool implemented = false;
+          for (Function *candidate : lookupMethods(cls.get(), member->name))
+            implemented = implemented || (!candidate->isAbstract &&
+                                          candidate->paramTypes == member->paramTypes);
+          if (!implemented)
+            fail(cls->declaration, "'" + cls->name + "' does not implement abstract method '" +
+                                       member->name + "'");
+        }
+  }
+}
+
+// Every constructor of a derived class starts by running a base constructor:
+// the one it names, or the base's constructor without parameters.
+void CStyleImporter::importSuperInit(Function &ctor) {
+  ClassInfo &base = *ctor.owner->base;
+  TSNode at = ts_node_is_null(ctor.superCall) ? ctor.declaration : ctor.superCall;
+  std::vector<Value> values;
+  for (TSNode argument : ctor.superArguments)
+    values.push_back(requiredExpr(argument));
+  if (base.constructors.empty()) {
+    if (!values.empty())
+      fail(at, "class '" + base.name + "' has no constructor that takes arguments");
+    SuperInitOp::create(builder, loc(at), FlatSymbolRefAttr(), ValueRange());
+    return;
+  }
+  Function *target = resolveOverload(base.constructors, values);
+  if (!target)
+    fail(at, "no constructor of '" + base.name + "' accepts these arguments");
+  SuperInitOp::create(builder, loc(at), FlatSymbolRefAttr::get(&context, target->symbol),
+                      ValueRange(values));
+}
+
+Value CStyleImporter::superCall(TSNode node, const std::string &name,
+                                std::vector<TSNode> arguments) {
+  if (!currentClass || staticContext)
+    fail(node, "super calls are only possible in methods and constructors");
+  if (!currentClass->base)
+    fail(node, "'" + currentClass->name + "' has no base class");
+  std::vector<Function *> candidates = lookupMethods(currentClass->base, name);
+  if (candidates.empty())
+    fail(node, "no base class of '" + currentClass->name + "' has a method '" + name + "'");
+  std::vector<Value> values;
+  for (TSNode argument : arguments)
+    values.push_back(requiredExpr(argument));
+  Function *target = resolveOverload(candidates, values);
+  if (!target)
+    fail(node, "no method '" + name + "' of a base class accepts these arguments");
+  if (target->isStatic)
+    fail(node, "static method '" + name + "' must be called through its class");
+  if (target->isAbstract)
+    fail(node, "abstract method '" + name + "' has no body to call");
+  Type result = returnTypeOf(node, *target);
+  SmallVector<Type, 1> results;
+  if (result)
+    results.push_back(result);
+  auto callee = SymbolRefAttr::get(&context, target->owner->name,
+                                   {FlatSymbolRefAttr::get(&context, target->symbol)});
+  auto call = SuperCallOp::create(builder, loc(node), results, callee, ValueRange(values));
+  return result ? call.getResult() : Value();
+}
+
+Value CStyleImporter::instanceOf(TSNode node, Value value, TSNode typeNode) {
+  ClassInfo *from = classOfType(value.getType());
+  ClassInfo *to = findClass(text(typeNode));
+  if (!from)
+    fail(node, "only objects can be tested with instanceof");
+  if (!to)
+    fail(typeNode, "unknown class '" + text(typeNode) + "'");
+  Type target = classType(to->name);
+  // A test against a base class only checks for null.
+  if (isAssignable(value.getType(), target))
+    coerce(value, target);
+  else if (!isAssignable(target, value.getType()))
+    fail(node, "'" + from->name + "' and '" + to->name + "' are unrelated classes");
+  return InstanceOfOp::create(builder, loc(node), boolType(), value, to->name);
+}
+
+Value CStyleImporter::castTo(TSNode node, TSNode typeNode, TSNode valueNode) {
+  ClassInfo *to = findClass(text(typeNode));
+  if (!to)
+    unsupported(node);
+  Value value = requiredExpr(valueNode);
+  Type target = classType(to->name);
+  if (coerce(value, target))
+    return value;
+  if (!isAssignable(target, value.getType()))
+    fail(node, "cannot convert '" + text(valueNode) + "' to unrelated class '" + to->name + "'");
+  return DowncastOp::create(builder, loc(node), target, value);
 }

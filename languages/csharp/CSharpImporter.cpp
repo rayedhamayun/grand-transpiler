@@ -109,8 +109,25 @@ protected:
     entry.returnKnown = true;
   }
 
+  bool overridesAreExplicit() const override { return true; }
+
   // `i * j` in argument position parses as declaring a pointer `j`.
   Value importLanguageExpr(TSNode node) override {
+    // `x is C` tests the class; `x is null` compares with null.
+    if (kind(node) == "is_pattern_expression") {
+      TSNode pattern = field(node, "pattern");
+      auto parts = namedChildren(pattern);
+      if (kind(pattern) == "constant_pattern" && parts.size() == 1) {
+        if (kind(parts[0]) == "null_literal") {
+          Value value = requiredExpr(field(node, "expression"));
+          Value none = NullLitOp::create(builder, loc(node), NullType::get(&context));
+          return binary(node, "==", value, none);
+        }
+        if (kind(parts[0]) == "identifier" && findClass(text(parts[0])))
+          return instanceOf(node, requiredExpr(field(node, "expression")), parts[0]);
+      }
+      fail(node, "only 'is C' and 'is null' patterns are supported");
+    }
     if (kind(node) == "declaration_expression") {
       TSNode typeNode = field(node, "type");
       TSNode name = field(node, "name");
@@ -149,9 +166,18 @@ protected:
     return false;
   }
 
+  static bool hasBaseList(TSNode cls) {
+    for (TSNode child : namedChildren(cls))
+      if (kind(child) == "base_list")
+        return true;
+    return false;
+  }
+
   bool isStaticOnly(TSNode cls) {
     if (hasModifier(cls, "static"))
       return true;
+    if (hasBaseList(cls))
+      return false;
     for (TSNode child : namedChildren(field(cls, "body")))
       if (!isStatic(child))
         return false;
@@ -161,6 +187,8 @@ protected:
   bool hasObjects(TSNode root, TSNode cls) {
     if (hasModifier(cls, "static"))
       return false;
+    if (hasBaseList(cls))
+      return true;
     for (TSNode child : namedChildren(field(cls, "body")))
       if (kind(child) == "constructor_declaration" && !isStatic(child))
         return true;
@@ -215,13 +243,16 @@ protected:
 
   void instanceClass(ClassInfo &cls, TSNode node, bool skipStatic) {
     for (TSNode child : namedChildren(node)) {
-      if (kind(child) == "base_list")
-        fail(child, "inheritance is not supported yet");
+      if (kind(child) == "base_list") {
+        auto bases = namedChildren(child);
+        if (bases.size() != 1 || kind(bases[0]) != "identifier" || !findClass(text(bases[0])))
+          fail(child, "interfaces are not supported yet; a base list may name one class");
+        cls.baseName = bases[0];
+      }
       if (kind(child) == "type_parameter_list")
         fail(child, "generic classes are not supported");
     }
-    if (hasModifier(node, "abstract"))
-      fail(node, "abstract classes are not supported yet");
+    cls.isAbstract = hasModifier(node, "abstract");
 
     for (TSNode member : namedChildren(field(node, "body"))) {
       std::string k = kind(member);
@@ -243,16 +274,17 @@ protected:
                 .visibility = visibility(member);
         }
       } else if (k == "method_declaration") {
-        for (const char *modifier : {"virtual", "abstract", "override", "new", "sealed"})
+        for (const char *modifier : {"new", "sealed"})
           if (hasModifier(member, modifier))
-            fail(member, std::string("'") + modifier + "' methods are not supported yet");
+            fail(member, std::string("'") + modifier + "' methods are not supported");
+        bool isAbstract = hasModifier(member, "abstract");
         TSNode returns = field(member, "returns");
         if (ts_node_is_null(returns))
           returns = field(member, "type");
         TSNode body = field(member, "body");
-        if (ts_node_is_null(body))
+        if (ts_node_is_null(body) && !isAbstract)
           fail(member, "methods without bodies are not supported");
-        if (kind(body) == "arrow_expression_clause")
+        if (!ts_node_is_null(body) && kind(body) == "arrow_expression_clause")
           body = namedChildren(body).at(0);
         Function &method = addMethod(cls, text(field(member, "name")));
         method.declaration = member;
@@ -260,19 +292,29 @@ protected:
         method.returnKnown = true;
         method.returnType = text(returns) == "void" ? Type() : parseType(returns);
         method.isStatic = isStatic(member);
+        method.isAbstract = isAbstract;
+        method.isVirtual = hasModifier(member, "virtual");
+        method.isOverride = hasModifier(member, "override");
         method.visibility = visibility(member);
         parameters(field(member, "parameters"), method, false);
       } else if (k == "constructor_declaration") {
         if (isStatic(member))
           fail(member, "static constructors are not supported");
-        for (TSNode child : namedChildren(member))
-          if (kind(child) == "constructor_initializer")
-            fail(child, "constructor chaining with : this(...) or : base(...) is not "
-                        "supported yet");
         TSNode body = field(member, "body");
         if (ts_node_is_null(body) || kind(body) != "block")
           fail(member, "constructors need a block body");
         Function &ctor = addConstructor(cls);
+        for (TSNode child : namedChildren(member)) {
+          if (kind(child) != "constructor_initializer")
+            continue;
+          std::string initializer = text(child);
+          size_t start = initializer.find_first_not_of(": \t\r\n");
+          if (start == std::string::npos || initializer.compare(start, 4, "base") != 0)
+            fail(child, "constructor chaining with : this(...) is not supported yet");
+          for (TSNode part : namedChildren(child))
+            if (kind(part) == "argument_list")
+              ctor.superArguments = argumentNodes(part);
+        }
         ctor.declaration = member;
         ctor.body = body;
         ctor.visibility = visibility(member);
@@ -434,6 +476,8 @@ protected:
     if (ts_node_is_null(objectNode))
       unsupported(node);
     std::string object = text(objectNode);
+    if (kind(objectNode) == "base")
+      return superCall(node, text(field(function, "name")), args);
     std::string method = text(field(function, "name"));
     if (isSelf(object))
       return callFunction(node, method, args);

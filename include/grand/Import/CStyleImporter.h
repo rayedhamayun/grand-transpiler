@@ -58,8 +58,16 @@ protected:
     ClassInfo *owner = nullptr;
     bool isCtor = false;
     bool isStatic = false;
+    bool isAbstract = false;
+    // Written with C#'s `override` or `virtual`, which C# requires to override.
+    bool isOverride = false;
+    bool isVirtual = false;
     // Empty for public, else `private` or `protected`.
     std::string visibility;
+    // A constructor's call of its base constructor. `superCall` is the node
+    // to skip among the body's statements, if the call is one of them.
+    std::vector<TSNode> superArguments;
+    TSNode superCall{};
     enum class State { Pending, InProgress, Done } state = State::Pending;
     FuncOp op;
   };
@@ -97,6 +105,10 @@ protected:
   struct ClassInfo {
     std::string name;
     TSNode declaration{};
+    ClassInfo *base = nullptr;
+    // The base class's name, resolved once every class is registered.
+    TSNode baseName{};
+    bool isAbstract = false;
     std::vector<std::unique_ptr<Field>> fields;
     std::vector<std::unique_ptr<Global>> statics;
     // Instance and static methods.
@@ -133,6 +145,9 @@ protected:
   // True when a bare name inside a method may mean a field or method of the
   // class, as in Java and C#. TypeScript always writes `this.`.
   virtual bool implicitThis() const { return true; }
+  // True when overriding needs `virtual` and `override`, as in C#. Without
+  // them a method of the same signature hides the base one instead.
+  virtual bool overridesAreExplicit() const { return false; }
 
   // CST helpers.
   std::string text(TSNode node) const;
@@ -208,6 +223,12 @@ protected:
                          std::vector<TSNode> arguments);
   mlir::Value newObject(TSNode node, const std::string &className, std::vector<TSNode> arguments);
   mlir::Value thisValue(TSNode node);
+  // `super.f(args)` in Java and TypeScript, `base.F(args)` in C#.
+  mlir::Value superCall(TSNode node, const std::string &name, std::vector<TSNode> arguments);
+  // `x instanceof C`, `x is C`.
+  mlir::Value instanceOf(TSNode node, mlir::Value value, TSNode typeNode);
+  // `(C) x`, `x as C`.
+  mlir::Value castTo(TSNode node, TSNode typeNode, TSNode valueNode);
   mlir::Value fieldRef(TSNode node, mlir::Value object, const std::string &name);
   mlir::Value staticRef(TSNode node, ClassInfo &cls, const std::string &name);
   // The class an expression such as `Counter` in `Counter.make()` names, if any.
@@ -215,8 +236,18 @@ protected:
   // Handles `Cls.f(args)`. False when `object` does not name a class.
   bool tryClassCall(TSNode node, TSNode object, const std::string &method,
                     std::vector<TSNode> arguments, mlir::Value &result);
-  // Gives a bare null the class type `target`. True if `value` now has that type.
+  // Gives a bare null the class type `target`, or views an object as one of
+  // its base classes. True if `value` now has type `target`.
   bool coerce(mlir::Value &value, mlir::Type target);
+  // True if a value of type `from` may be used where `to` is expected.
+  bool isAssignable(mlir::Type from, mlir::Type to) const;
+  // The nearest class both types derive from, or null.
+  mlir::Type commonBase(mlir::Type a, mlir::Type b) const;
+  // Members of `cls` or its base classes. `owner` receives the declaring class.
+  Field *lookupField(ClassInfo *cls, const std::string &name, ClassInfo **owner = nullptr) const;
+  Global *lookupStatic(ClassInfo *cls, const std::string &name) const;
+  std::vector<Function *> lookupMethods(ClassInfo *cls, const std::string &name) const;
+  ClassInfo *classOfType(mlir::Type type) const;
   void print(mlir::Location location, mlir::Value value, bool newline);
   std::vector<TSNode> argumentNodes(TSNode argumentList);
   mlir::Value binary(TSNode node, const std::string &op, mlir::Value lhs, mlir::Value rhs);
@@ -265,6 +296,9 @@ private:
                          const std::string &name, std::vector<TSNode> arguments, bool bare);
   mlir::StringAttr visibilityAttr(const std::string &visibility);
   mlir::Value newExpression(TSNode node);
+  void resolveBases();
+  void checkHierarchy();
+  void importSuperInit(Function &ctor);
   void statement(TSNode node);
   void statementBody(TSNode node);
   void blockContents(TSNode node);

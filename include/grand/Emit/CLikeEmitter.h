@@ -2,6 +2,7 @@
 #define GRAND_EMIT_CLIKEEMITTER_H
 
 #include "grand/Core/LanguagePlugin.h"
+#include "grand/Core/Transpiler.h"
 #include "grand/Dialect/GrandDialect.h"
 
 #include "llvm/ADT/StringMap.h"
@@ -55,7 +56,16 @@ protected:
   virtual Expr divide(const Expr &lhs, const Expr &rhs);
   virtual Expr unsignedShift(const Expr &lhs, const Expr &rhs);
   // Classes. A class is printed as its header, then fields, then members.
-  virtual std::string classHeader(const std::string &name) = 0;
+  virtual std::string classHeader(ClassOp cls) = 0;
+  // A line to print before a method, such as Java's `@Override`.
+  virtual std::string methodAnnotation(FuncOp) { return {}; }
+  // The base constructor call as a statement, or empty to leave it implicit.
+  virtual std::string superInitStatement(SuperInitOp op) = 0;
+  virtual std::string superKeyword() const { return "super"; }
+  virtual Expr instanceOf(const Expr &value, const std::string &className);
+  virtual Expr downcast(const Expr &value, mlir::Type target) = 0;
+  // An upcast is usually invisible; C# spells it out in a ternary arm.
+  virtual Expr upcastInTernary(const Expr &value, mlir::Type) { return value; }
   // `init` is the initialiser's text, or empty when the field has none.
   virtual std::string fieldDeclaration(FieldOp field, const std::string &init) = 0;
   virtual std::string constructorHeader(FuncOp ctor) = 0;
@@ -102,6 +112,11 @@ protected:
   std::string classNameOf(mlir::Type type);
   std::string memberName(mlir::Type classType, llvm::StringRef symbol);
   std::string resultTypeName(FuncOp func);
+  // The printed name of a class's base class, or empty.
+  std::string baseNameOf(ClassOp cls);
+  std::string argumentList(mlir::ValueRange args);
+  bool isOverride(FuncOp func) { return func->hasAttr(kOverridesAttr); }
+  bool isOverridden(FuncOp func) { return func->hasAttr(kOverriddenAttr); }
   bool isReassigned(VarOp var);
 
   std::string className;
@@ -115,7 +130,6 @@ private:
   std::string forClause(mlir::Region &region);
   std::string refName(mlir::Value ref);
   Expr binary(const Expr &lhs, const std::string &op, const Expr &rhs, int precedence);
-  std::string argumentList(mlir::ValueRange args);
   std::string operand(const Expr &value, int minPrecedence);
   Expr expressionOp(mlir::Operation *op);
   // The value of a to_string without conversion, or an explicit form when the

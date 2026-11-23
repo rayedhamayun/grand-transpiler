@@ -48,7 +48,25 @@ protected:
 
   // Classes other than the program's are package-private, as Java allows
   // only one public class in a file.
-  std::string classHeader(const std::string &name) override { return "class " + name; }
+  std::string classHeader(ClassOp cls) override {
+    std::string base = baseNameOf(cls);
+    return std::string(cls.getIsAbstract() ? "abstract " : "") + "class " +
+           classNameOf(cls.getInstanceType()) + (base.empty() ? "" : " extends " + base);
+  }
+
+  std::string methodAnnotation(FuncOp func) override {
+    return isOverride(func) ? "@Override" : "";
+  }
+
+  // Java calls the base constructor without arguments by itself.
+  std::string superInitStatement(SuperInitOp op) override {
+    return op.getArgs().empty() ? "" : "super(" + argumentList(op.getArgs()) + ")";
+  }
+
+  Expr downcast(const Expr &value, Type target) override {
+    std::string inner = value.precedence < kPrecUnary ? "(" + value.text + ")" : value.text;
+    return {"(" + typeName(target) + ") " + inner, kPrecUnary};
+  }
 
   std::string globalDeclaration(GlobalOp global, const std::string &visibility) {
     return visibility + " static " + (global.getIsConst() ? "final " : "") +
@@ -75,8 +93,8 @@ protected:
 
   std::string methodHeader(FuncOp method) override {
     return visibilityOf(method) + (method.getIsStatic() ? " static " : " ") +
-           resultTypeName(method) + " " + nameOf(method, method.getSymName()) + "(" +
-           paramList(method, true) + ")";
+           (method.getIsAbstract() ? "abstract " : "") + resultTypeName(method) + " " +
+           nameOf(method, method.getSymName()) + "(" + paramList(method, true) + ")";
   }
 
   void emitModule(ModuleOp module) override {
@@ -107,7 +125,7 @@ protected:
       closeBlock();
     }
     closeBlock();
-    for (ClassOp cls : module.getOps<ClassOp>()) {
+    for (ClassOp cls : classesBaseFirst(module)) {
       if (cls == merged)
         continue;
       blank();

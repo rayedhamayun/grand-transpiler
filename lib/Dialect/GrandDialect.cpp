@@ -4,7 +4,10 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/DialectImplementation.h"
 #include "mlir/Interfaces/FunctionImplementation.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/StringSet.h"
+
+#include <functional>
 #include "llvm/ADT/TypeSwitch.h"
 
 using namespace mlir;
@@ -90,6 +93,15 @@ LogicalResult FuncOp::verify() {
     return failure();
   if (getIsStatic() && (getCtor() || !isa<ClassOp>((*this)->getParentOp())))
     return emitOpError("only a method of a class can be static");
+  if (getIsAbstract()) {
+    auto cls = dyn_cast<ClassOp>((*this)->getParentOp());
+    if (!cls || !cls.getIsAbstract() || getCtor() || getIsStatic())
+      return emitOpError("only an instance method of an abstract class can be abstract");
+    if (!getBody().empty())
+      for (Operation &op : getBody().front())
+        if (!isa<VarOp>(op))
+          return emitOpError("an abstract method has no body");
+  }
   if (getCtor()) {
     if (!isa<ClassOp>((*this)->getParentOp()))
       return emitOpError("constructor must be inside a class");
@@ -132,6 +144,111 @@ static LogicalResult verifyCallTypes(Operation *op, FuncOp callee, ValueRange ar
   return success();
 }
 
+ClassOp ClassOp::getBaseClass() {
+  if (!getBase())
+    return nullptr;
+  return lookupClass(*this, *getBase());
+}
+
+bool ClassOp::isSubclassOf(ClassOp other) {
+  // Bounded, so a cycle that the verifier has yet to reject cannot loop.
+  ClassOp cls = *this;
+  for (unsigned depth = 0; cls && depth < 1000; ++depth, cls = cls.getBaseClass())
+    if (cls == other)
+      return true;
+  return false;
+}
+
+llvm::SmallVector<ClassOp> grand::classesBaseFirst(ModuleOp module) {
+  llvm::SmallVector<ClassOp> out;
+  llvm::SmallPtrSet<Operation *, 8> placed;
+  std::function<void(ClassOp, unsigned)> place = [&](ClassOp cls, unsigned depth) {
+    if (!cls || placed.contains(cls) || depth > 1000)
+      return;
+    place(cls.getBaseClass(), depth + 1);
+    if (placed.insert(cls).second)
+      out.push_back(cls);
+  };
+  for (ClassOp cls : module.getOps<ClassOp>())
+    place(cls, 0);
+  return out;
+}
+
+LogicalResult ClassOp::verify() {
+  if (!getBase())
+    return success();
+  ClassOp base = getBaseClass();
+  if (!base)
+    return emitOpError("unknown base class '") << *getBase() << "'";
+  if (base.isSubclassOf(*this))
+    return emitOpError("inheritance cycle through '") << *getBase() << "'";
+  return success();
+}
+
+// The class of a class-typed value, or null.
+static ClassOp classOf(Operation *op, Value value) { return lookupClass(op, value.getType()); }
+
+LogicalResult UpcastOp::verify() {
+  ClassOp from = classOf(*this, getValue()), to = classOf(*this, getResult());
+  if (!from || !to || from == to || !from.isSubclassOf(to))
+    return emitOpError("result must be a base class of the operand");
+  return success();
+}
+
+LogicalResult DowncastOp::verify() {
+  ClassOp from = classOf(*this, getValue()), to = classOf(*this, getResult());
+  if (!from || !to || from == to || !to.isSubclassOf(from))
+    return emitOpError("result must derive from the operand's class");
+  return success();
+}
+
+LogicalResult InstanceOfOp::verify() {
+  ClassOp from = classOf(*this, getValue());
+  ClassOp to = lookupClass(*this, getCls());
+  if (!from || !to || !to.isSubclassOf(from))
+    return emitOpError("tested class must derive from the operand's class");
+  return success();
+}
+
+LogicalResult SuperInitOp::verify() {
+  auto func = dyn_cast<FuncOp>((*this)->getParentOp());
+  auto cls = func ? dyn_cast<ClassOp>(func->getParentOp()) : nullptr;
+  if (!cls || !func.getCtor() || !cls.getBaseClass())
+    return emitOpError("must be in a constructor of a derived class");
+  ClassOp base = cls.getBaseClass();
+  if (!getCtor()) {
+    for (auto other : base.getOps<FuncOp>())
+      if (other.getCtor())
+        return emitOpError("must name one of the base class's constructors");
+    if (!getArgs().empty())
+      return emitOpError("base class without a constructor takes no arguments");
+    return success();
+  }
+  auto ctor = dyn_cast_or_null<FuncOp>(SymbolTable::lookupSymbolIn(base, *getCtor()));
+  if (!ctor || !ctor.getCtor())
+    return emitOpError("'") << *getCtor() << "' is not a constructor of " << base.getSymName();
+  return verifyCallTypes(*this, ctor, getArgs(), {});
+}
+
+LogicalResult SuperCallOp::verify() {
+  auto func = dyn_cast<FuncOp>((*this)->getParentOp());
+  auto cls = func ? dyn_cast<ClassOp>(func->getParentOp()) : nullptr;
+  while (func && !cls) {
+    func = func->getParentOfType<FuncOp>();
+    cls = func ? dyn_cast<ClassOp>(func->getParentOp()) : nullptr;
+  }
+  if (!cls || func.getIsStatic() || !cls.getBaseClass())
+    return emitOpError("must be in a method or constructor of a derived class");
+  ClassOp owner = lookupClass(*this, getMethod().getRootReference());
+  if (!owner || !cls.getBaseClass().isSubclassOf(owner))
+    return emitOpError("must call a method of a base class");
+  auto method =
+      dyn_cast_or_null<FuncOp>(SymbolTable::lookupSymbolIn(owner, getMethod().getLeafReference()));
+  if (!method || method.getCtor() || method.getIsStatic() || method.getIsAbstract())
+    return emitOpError("'") << getMethod() << "' is not a method with a body";
+  return verifyCallTypes(*this, method, getArgs(), (*this)->getResultTypes());
+}
+
 LogicalResult FieldOp::verify() {
   if (failed(verifyMember(*this, getAccess())))
     return failure();
@@ -158,6 +275,8 @@ LogicalResult NewOp::verify() {
   ClassOp cls = lookupClass(*this, getType());
   if (!cls)
     return emitOpError("unknown class ") << getType();
+  if (cls.getIsAbstract())
+    return emitOpError("cannot create an object of abstract class ") << cls.getSymName();
   if (!getCtor()) {
     for (auto func : cls.getOps<FuncOp>())
       if (func.getCtor())

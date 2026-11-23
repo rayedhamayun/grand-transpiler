@@ -28,6 +28,8 @@ struct TargetProfile {
   bool wrapsInClass = false;
   // A field and a method of one class may share a name (Java).
   bool separateFieldAndMethodNames = false;
+  // Field initialisers run before the base constructor (C#), not after it.
+  bool fieldInitBeforeBase = false;
 };
 
 struct ImportOptions {

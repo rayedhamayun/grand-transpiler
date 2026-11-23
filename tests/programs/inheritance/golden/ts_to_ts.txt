@@ -1,0 +1,113 @@
+function checkedCast<T>(value: object | null, type: abstract new (...args: never[]) => T): T {
+    if (value !== null && !(value instanceof type)) {
+        throw new TypeError("cannot cast to " + type.name);
+    }
+    return value as T;
+}
+
+export abstract class Shape {
+    protected label: string = "";
+    static created: number = 0;
+
+    constructor(label: string) {
+        this.label = label;
+        Shape.created++;
+    }
+
+    abstract area(): number;
+
+    name(): string {
+        return "shape";
+    }
+
+    describe(): string {
+        return this.label + ": " + this.name() + " with area " + this.area();
+    }
+}
+
+export class Rect extends Shape {
+    width: number = 0;
+    height: number = 0;
+
+    constructor(label: string, width: number, height: number) {
+        super(label);
+        this.width = width;
+        this.height = height;
+    }
+
+    override area(): number {
+        return this.width * this.height;
+    }
+
+    override name(): string {
+        return "rect " + this.width + "x" + this.height;
+    }
+}
+
+export class Square extends Rect {
+    constructor(label: string, side: number) {
+        super(label, side, side);
+    }
+
+    override name(): string {
+        return "square, a kind of " + super.name();
+    }
+
+    side(): number {
+        return this.width;
+    }
+}
+
+export class Blob extends Shape {
+    constructor() {
+        super("blob");
+    }
+
+    override area(): number {
+        return 7;
+    }
+}
+
+export class Node {
+    shape: Shape | null = null;
+    next: Node | null = null;
+
+    constructor(shape: Shape, next: Node) {
+        this.shape = shape;
+        this.next = next;
+    }
+}
+
+export function totalArea(list: Node): number {
+    let total = 0;
+    for (let n = list; n !== null; n = n.next) {
+        total += n.shape.area();
+    }
+    return total;
+}
+
+export function run(): void {
+    const r = new Rect("r", 2, 5);
+    const s = new Square("s", 3);
+    const b: Shape = new Blob();
+    const list = new Node(r, new Node(s, new Node(b, null)));
+    for (let n = list; n !== null; n = n.next) {
+        console.log(n.shape.describe());
+    }
+    console.log(totalArea(list));
+    console.log(Shape.created);
+    let squares = 0;
+    let sides = 0;
+    for (let n = list; n !== null; n = n.next) {
+        if (n.shape instanceof Square) {
+            squares++;
+            sides += checkedCast(n.shape, Square).side();
+        }
+    }
+    console.log(squares + " " + sides);
+    const bigger = r.area() > s.area() ? r : s;
+    console.log(bigger.name());
+    const same: Shape = s;
+    console.log(same === s ? "same" : "different");
+    console.log(b instanceof Rect ? "rect" : "not a rect");
+}

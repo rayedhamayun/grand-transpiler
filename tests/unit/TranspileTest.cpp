@@ -486,24 +486,23 @@ TEST(Classes, NullNeedsAKnownClass) {
 }
 
 TEST(Classes, UnhandledCasesAreErrors) {
-  expectError("java", "class A { A() {} } class B extends A { B() {} }", "inheritance");
   expectError("java", "interface I {}", "interfaces");
+  expectError("java", "class A { A() {} } class B implements I { B() {} }", "interfaces");
   expectError("java", "class A { A() { this(1); } A(int x) {} }", "constructor chaining");
   expectError("java", "class A { A() {} class B {} }", "nested classes");
-  expectError("java", "abstract class A { A() {} }", "abstract classes");
   expectError("java", "class A { A() {} } class P { static void f() { A a = new A(1); } }",
               "no constructor of 'A'");
   expectError("java", "class A { A() {} } class P { static void f() { new A().g(); } }",
               "has no method 'g'");
   expectError("csharp", "struct S { public int x; }", "copied by value");
-  expectError("csharp", "class A { public A() {} public virtual int F() { return 1; } }",
-              "'virtual' methods");
+  expectError("csharp", "class A { public A() {} public sealed int F() { return 1; } }",
+              "'sealed' methods");
   expectError("csharp", "class A { public A() : this(1) {} public A(int x) {} }",
               "constructor chaining");
   expectError("typescript", "class A { constructor(private x: number) {} }",
               "parameter properties");
   expectError("typescript", "class A { #n = 1; }", "#private");
-  expectError("typescript", "class A {} class B extends A {}", "inheritance");
+  expectError("typescript", "class A {} class B implements A {}", "interfaces");
 
   // TypeScript has one constructor per class.
   Result r = translate("java", "typescript", R"(
@@ -518,6 +517,115 @@ TEST(Classes, UnhandledCasesAreErrors) {
   )");
   ASSERT_FALSE(kept.diagnostics.hasErrors());
   EXPECT_CONTAINS(kept.output, "public A(int x)");
+}
+
+const char *kAnimals = R"(
+  abstract class Animal {
+    String name;
+    Animal(String name) { this.name = name; }
+    abstract String sound();
+    String speak() { return name + " says " + sound(); }
+  }
+  class Dog extends Animal {
+    Dog(String name) { super(name); }
+    String sound() { return "woof"; }
+    String speak() { return super.speak() + "!"; }
+    void fetch() {}
+  }
+  class Puppy extends Dog {
+    Puppy() { super("pup"); }
+    String sound() { return "yip"; }
+  }
+  public class P {
+    static int f(Animal a) {
+      if (a instanceof Dog) { ((Dog) a).fetch(); }
+      Animal b = new Puppy();
+      return a == b ? 1 : 0;
+    }
+  }
+)";
+
+TEST(Inheritance, JavaToCSharpMarksVirtualAndOverride) {
+  Result r = translate("java", "csharp", kAnimals);
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "public abstract class Animal");
+  EXPECT_CONTAINS(r.output, "public abstract string sound();");
+  EXPECT_CONTAINS(r.output, "public virtual string speak()");
+  EXPECT_CONTAINS(r.output, "public class Dog : Animal");
+  EXPECT_CONTAINS(r.output, "public Dog(string name) : base(name)");
+  EXPECT_CONTAINS(r.output, "public override string sound()");
+  EXPECT_CONTAINS(r.output, "return base.speak() + \"!\";");
+  EXPECT_CONTAINS(r.output, "public Puppy() : base(\"pup\")");
+  EXPECT_CONTAINS(r.output, "if (a is Dog)");
+  EXPECT_CONTAINS(r.output, "((Dog)a).fetch();");
+  // `fetch` is overridden by nothing, so it stays non-virtual.
+  EXPECT_CONTAINS(r.output, "public void fetch()");
+}
+
+TEST(Inheritance, JavaToTypeScript) {
+  Result r = translate("java", "typescript", kAnimals);
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "export abstract class Animal {");
+  EXPECT_CONTAINS(r.output, "abstract sound(): string;");
+  EXPECT_CONTAINS(r.output, "export class Dog extends Animal {");
+  EXPECT_CONTAINS(r.output, "        super(name);");
+  EXPECT_CONTAINS(r.output, "override sound(): string {");
+  EXPECT_CONTAINS(r.output, "if (a instanceof Dog) {");
+  EXPECT_CONTAINS(r.output, "checkedCast(a, Dog).fetch();");
+  EXPECT_CONTAINS(r.output, "function checkedCast<T>");
+  // Base classes are defined first, since TypeScript evaluates `extends`.
+  EXPECT_LT(r.output.find("class Dog"), r.output.find("class Puppy"));
+}
+
+TEST(Inheritance, OverridesKeepTheirBaseName) {
+  // `size` must be renamed in C#, and the override must follow it.
+  Result r = translate("java", "csharp", R"(
+    class A { int size; A() {} int size() { return 1; } }
+    class B extends A { B() {} int size() { return 2; } }
+    public class P { static int f() { A a = new B(); return a.size(); } }
+  )");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "public virtual int size_2()");
+  EXPECT_CONTAINS(r.output, "public override int size_2()");
+}
+
+TEST(Inheritance, CSharpHidingIsAnError) {
+  expectError("csharp", R"(
+    class A { public A() {} public int F() { return 1; } }
+    class B : A { public B() {} public int F() { return 2; } }
+  )", "hiding is not supported");
+  expectError("csharp", R"(
+    class A { public A() {} public int F() { return 1; } }
+    class B : A { public B() {} public override int F() { return 2; } }
+  )", "not virtual");
+}
+
+TEST(Inheritance, RulesAcrossClasses) {
+  expectError("java", "class A { int x; A() {} } class B extends A { int x; B() {} }",
+              "hides a field");
+  expectError("java", "abstract class A { A() {} abstract int f(); } class B extends A { B() {} }",
+              "does not implement abstract method 'f'");
+  expectError("java", "abstract class A { A() {} } public class P { static void f() { new A(); } }",
+              "abstract class");
+  expectError("java", "class A { A(int x) {} } class B extends A { }", "needs a constructor");
+  expectError("typescript", "class A { constructor(x: number) {} } class B extends A {}",
+              "needs a constructor");
+  expectError("java", "class A { A() {} } class B { B() {} } public class P { "
+                      "static void f(A a) { boolean t = a instanceof B; } }",
+              "unrelated classes");
+  expectError("typescript", "class A {} class B extends A { constructor() { let x = 1; super(); } }",
+              "first statement");
+  expectError("java", "class A extends B { A() {} } class B extends A { B() {} }",
+              "inheritance cycle");
+}
+
+TEST(Inheritance, FieldInitialisationOrderIsWarned) {
+  Result r = translate("java", "csharp", R"(
+    class A { A() { show(); } void show() {} }
+    class B extends A { int x = 5; B() {} void show() { System.out.println(x); } }
+  )");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_TRUE(r.hasMessage("run before its base constructor in C#"));
 }
 
 TEST(Errors, UnsupportedConstructs) {

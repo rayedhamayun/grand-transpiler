@@ -116,7 +116,8 @@ def Grand_FuncOp : Grand_Op<"func", [
   let description = [{
     At module level this is a free function. Inside a `grand.class` it is an
     instance method whose receiver is read with `grand.this`, a constructor
-    when `ctor` is set, or a static method when `is_static` is set.
+    when `ctor` is set, or a static method when `is_static` is set. An
+    abstract method's body holds only its parameters.
     `access` is `private` or `protected` for a class member; without it
     the member is public.
   }];
@@ -129,7 +130,8 @@ def Grand_FuncOp : Grand_Op<"func", [
     OptionalAttr<StrAttr>:$source_name,
     UnitAttr:$ctor,
     UnitAttr:$is_static,
-    OptionalAttr<StrAttr>:$access);
+    OptionalAttr<StrAttr>:$access,
+    UnitAttr:$is_abstract);
   let regions = (region MaxSizedRegion<1>:$body);
   let hasCustomAssemblyFormat = 1;
   let hasVerifier = 1;
@@ -164,13 +166,25 @@ def Grand_GlobalOp : Grand_Op<"global", [IsolatedFromAbove, NoTerminator, Symbol
 def Grand_ClassOp : Grand_Op<"class", [
     IsolatedFromAbove, NoTerminator, SingleBlock, Symbol, SymbolTable]> {
   let summary = "Class: fields, static fields, constructors and methods, in source order";
-  let arguments = (ins SymbolNameAttr:$sym_name);
+  let description = [{
+    `base` names the class this one extends. Methods are virtual: a method
+    with the name and parameter types of a base class method overrides it.
+  }];
+  let arguments = (ins SymbolNameAttr:$sym_name, OptionalAttr<FlatSymbolRefAttr>:$base,
+                       UnitAttr:$is_abstract);
   let regions = (region SizedRegion<1>:$members);
-  let assemblyFormat = "$sym_name attr-dict-with-keyword $members";
+  let assemblyFormat = [{
+    (`abstract` $is_abstract^)? $sym_name (`extends` $base^)? attr-dict-with-keyword $members
+  }];
+  let hasVerifier = 1;
   let extraClassDeclaration = [{
     ::mlir::Type getInstanceType() {
       return ClassType::get(getContext(), getSymName());
     }
+    // The class named by `base`, or null.
+    ClassOp getBaseClass();
+    // True if this class is `other` or derives from it.
+    bool isSubclassOf(ClassOp other);
   }];
 }
 
@@ -220,6 +234,54 @@ def Grand_MethodCallOp : Grand_Op<"method_call"> {
     $receiver `,` $method `(` $args `)` attr-dict `:` type($receiver) `,`
     functional-type($args, $result)
   }];
+  let hasVerifier = 1;
+}
+
+//===----------------------------------------------------------------------===//
+// Inheritance
+//===----------------------------------------------------------------------===//
+
+def Grand_UpcastOp : Grand_Op<"upcast", [Pure]> {
+  let summary = "View an object as an instance of one of its base classes";
+  let arguments = (ins Grand_ClassType:$value);
+  let results = (outs Grand_ClassType:$result);
+  let assemblyFormat = "$value attr-dict `:` type($value) `->` type($result)";
+  let hasVerifier = 1;
+}
+
+def Grand_DowncastOp : Grand_Op<"downcast"> {
+  let summary = "Checked conversion to a derived class; throws unless the object is one";
+  let description = [{ Null converts to null, as in Java and C#. }];
+  let arguments = (ins Grand_ClassType:$value);
+  let results = (outs Grand_ClassType:$result);
+  let assemblyFormat = "$value attr-dict `:` type($value) `->` type($result)";
+  let hasVerifier = 1;
+}
+
+def Grand_InstanceOfOp : Grand_Op<"instance_of", [Pure]> {
+  let summary = "True if the object is a `cls` or derives from it; false for null";
+  let arguments = (ins Grand_ClassType:$value, FlatSymbolRefAttr:$cls);
+  let results = (outs Grand_BoolType:$result);
+  let assemblyFormat = "$value `,` $cls attr-dict `:` type($value)";
+  let hasVerifier = 1;
+}
+
+def Grand_SuperInitOp : Grand_Op<"super_init"> {
+  let summary = "Run a base class constructor at the start of a derived one";
+  let description = [{
+    Every constructor of a derived class starts with one, after any ops that
+    compute its arguments. `ctor` names the base constructor, if it has one.
+  }];
+  let arguments = (ins OptionalAttr<FlatSymbolRefAttr>:$ctor, Variadic<Grand_ValueType>:$args);
+  let assemblyFormat = "`(` $args `)` (`ctor` $ctor^)? attr-dict (`:` type($args)^)?";
+  let hasVerifier = 1;
+}
+
+def Grand_SuperCallOp : Grand_Op<"super_call"> {
+  let summary = "Call a base class's method on `this`, without virtual dispatch";
+  let arguments = (ins SymbolRefAttr:$method, Variadic<Grand_ValueType>:$args);
+  let results = (outs Optional<Grand_ValueType>:$result);
+  let assemblyFormat = "$method `(` $args `)` attr-dict `:` functional-type($args, $result)";
   let hasVerifier = 1;
 }
 

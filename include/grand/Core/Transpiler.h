@@ -15,6 +15,10 @@ inline constexpr char kSourceLanguageAttr[] = "grand.source_language";
 inline constexpr char kTopLevelAttr[] = "grand.top_level";
 // Set by legalizeForTarget: the name to print for a function, global or local.
 inline constexpr char kEmitNameAttr[] = "grand.emit_name";
+// Set by legalizeForTarget on methods that override, or are overridden by, a
+// method of a derived class.
+inline constexpr char kOverridesAttr[] = "grand.overrides";
+inline constexpr char kOverriddenAttr[] = "grand.overridden";
 
 void registerGrandDialect(mlir::MLIRContext &context);
 

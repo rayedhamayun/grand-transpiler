@@ -71,6 +71,8 @@ protected:
   }
 
   bool isStaticOnly(TSNode cls) {
+    if (!ts_node_is_null(field(cls, "superclass")))
+      return false;
     for (TSNode child : namedChildren(field(cls, "body")))
       if (!isStatic(child))
         return false;
@@ -78,6 +80,8 @@ protected:
   }
 
   bool hasObjects(TSNode root, TSNode cls) {
+    if (!ts_node_is_null(field(cls, "superclass")))
+      return true;
     for (TSNode child : namedChildren(field(cls, "body")))
       if (kind(child) == "constructor_declaration")
         return true;
@@ -91,12 +95,17 @@ protected:
   }
 
   void instanceClass(ClassInfo &cls, TSNode node, bool skipStatic) {
-    if (!ts_node_is_null(field(node, "superclass")) || !ts_node_is_null(field(node, "interfaces")))
-      fail(node, "inheritance is not supported yet");
+    if (!ts_node_is_null(field(node, "interfaces")))
+      fail(node, "interfaces are not supported yet");
     if (!ts_node_is_null(field(node, "type_parameters")))
       fail(node, "generic classes are not supported");
-    if (hasModifier(node, "abstract"))
-      fail(node, "abstract classes are not supported yet");
+    TSNode superclass = field(node, "superclass");
+    if (!ts_node_is_null(superclass)) {
+      cls.baseName = namedChildren(superclass).at(0);
+      if (kind(cls.baseName) != "type_identifier")
+        fail(cls.baseName, "generic base classes are not supported");
+    }
+    cls.isAbstract = hasModifier(node, "abstract");
 
     for (TSNode child : namedChildren(field(node, "body"))) {
       std::string k = kind(child);
@@ -106,23 +115,28 @@ protected:
         instanceField(cls, child);
       } else if (k == "method_declaration") {
         TSNode body = field(child, "body");
-        if (ts_node_is_null(body))
+        bool isAbstract = hasModifier(child, "abstract");
+        if (ts_node_is_null(body) && !isAbstract)
           fail(child, "methods without bodies are not supported");
         Function &method = addMethod(cls, text(field(child, "name")));
         method.declaration = child;
         method.body = body;
         method.returnKnown = true;
         method.returnType = parseReturnType(field(child, "type"));
+        method.isAbstract = isAbstract;
         method.isStatic = isStatic(child);
         method.visibility = visibility(child);
         parameters(field(child, "parameters"), method);
       } else if (k == "constructor_declaration") {
         TSNode body = field(child, "body");
         auto statements = namedChildren(body);
-        if (!statements.empty() && kind(statements[0]) == "explicit_constructor_invocation")
-          fail(statements[0], "constructor chaining with this(...) or super(...) is not "
-                              "supported yet");
         Function &ctor = addConstructor(cls);
+        if (!statements.empty() && kind(statements[0]) == "explicit_constructor_invocation") {
+          if (kind(field(statements[0], "constructor")) != "super")
+            fail(statements[0], "constructor chaining with this(...) is not supported yet");
+          ctor.superCall = statements[0];
+          ctor.superArguments = argumentNodes(field(statements[0], "arguments"));
+        }
         ctor.declaration = child;
         ctor.body = body;
         ctor.visibility = visibility(child);
@@ -274,6 +288,8 @@ protected:
 
     if (ts_node_is_null(objectNode))
       return callFunction(node, method, args);
+    if (kind(objectNode) == "super")
+      return superCall(node, method, args);
     std::string object = text(objectNode);
     if (isSelf(object))
       return callFunction(node, method, args);

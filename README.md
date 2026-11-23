@@ -64,6 +64,17 @@ Each is reported as an error with a location.
 - Static fields and static methods, used as `Cls.x` and `Cls.f()`
 - `private` and `protected` members and constructors
 - C# auto-properties (`{ get; set; }`, `{ get; }`), which become fields
+- Single inheritance: `extends` and C# base classes, base constructor calls
+  (`super(...)`, `: base(...)`), overriding, `super.m()`/`base.M()`, and
+  abstract classes and methods. Objects of a derived class can be used wherever
+  a base class is expected
+- Type tests and casts: `instanceof`/`is`, `(C) x` and TypeScript's `x as C`
+
+Methods are virtual, as in Java and TypeScript. A method with the name and
+parameter types of a base class method overrides it, and the output marks it:
+`@Override` in Java, `virtual` and `override` in C#, `override` in TypeScript.
+C# input must use `virtual`/`abstract` and `override`, since a C# method that
+only repeats a base method's signature hides it instead.
 - `null` for object types, and `==`/`!=` on objects, which compare references.
   In TypeScript, `T | null` annotations, `x!`, and an object used as a condition
   (`while (node)`) are accepted
@@ -86,11 +97,15 @@ These are reported as errors rather than translated:
 
 | Feature | Error |
 |---|---|
-| Inheritance: `extends`, `implements`, C# base lists | inheritance is not supported yet |
-| Interfaces, abstract classes | not supported yet |
-| `virtual`, `abstract`, `override`, `new` and `sealed` methods (C#) | not supported yet |
+| Interfaces: `implements`, C# base lists naming an interface | interfaces are not supported yet |
+| C# method hiding: a method repeating a base method's signature without `override`, or `new` | hiding is not supported |
+| `sealed` methods (C#) | not supported |
+| A field that hides a base class field of the same name | not supported |
+| A TypeScript subclass without a constructor whose base constructor takes parameters (TypeScript inherits it; Java and C# do not) | declare a constructor |
+| `super(...)` anywhere but the first statement of a TypeScript constructor | must be the first statement |
+| `instanceof` and `is` patterns that bind a variable (`x instanceof C c`, `x is C c`) | not supported |
 | Static constructors and initialiser blocks | not supported |
-| Constructor chaining: `this(...)`, `super(...)`, `: this(...)`, `: base(...)` | not supported yet |
+| Constructor chaining within a class: `this(...)`, `: this(...)` | not supported yet |
 | Several constructors in one class when translating to TypeScript, which allows only one | the target language allows only one per class |
 | Nested, inner, anonymous and generic classes | not supported |
 | C# properties with `get`/`set` bodies, or expression-bodied | use a field or `{ get; set; }` |
@@ -139,6 +154,8 @@ method that share a name (Java allows this, C# and TypeScript do not).
 | Java `protected` and package access | Both let other classes in the file use a member, so they translate as public |
 | C# property accessors | `{ get; private set; }` becomes a public field; only the compiler enforced the private setter |
 | Static initialisation order | TypeScript runs static initialisers when the class is defined; Java and C# run them before first use. Only visible if an initialiser has side effects |
+| Field initialisers and the base constructor | C# runs a derived class's field initialisers before the base constructor; Java and TypeScript run them after. Warned about when a base constructor calls a method |
+| TypeScript `as` | Unchecked in TypeScript, checked when translated. Casts into TypeScript go through a generated `checkedCast` helper, which throws like Java and C# |
 | Comments | Dropped |
 
 C# prints booleans as `True`/`False`. That text is preserved: translated code

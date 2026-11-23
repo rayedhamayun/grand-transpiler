@@ -1,0 +1,131 @@
+using System;
+
+public class Prog
+{
+    public static int totalArea(Node list)
+    {
+        int total = 0;
+        for (Node n = list; n != null; n = n.next)
+        {
+            total += n.shape.area();
+        }
+        return total;
+    }
+
+    public static void run()
+    {
+        Rect r = new Rect("r", 2, 5);
+        Square s = new Square("s", 3);
+        Shape b = new Blob();
+        Node list = new Node(r, new Node(s, new Node(b, null)));
+        for (Node n = list; n != null; n = n.next)
+        {
+            Console.WriteLine(n.shape.describe());
+        }
+        Console.WriteLine(totalArea(list));
+        Console.WriteLine(Shape.created);
+        int squares = 0;
+        int sides = 0;
+        for (Node n = list; n != null; n = n.next)
+        {
+            if (n.shape is Square)
+            {
+                squares++;
+                sides += ((Square)n.shape).side();
+            }
+        }
+        Console.WriteLine(squares + " " + sides);
+        Rect bigger = r.area() > s.area() ? r : (Rect)s;
+        Console.WriteLine(bigger.name());
+        Shape same = s;
+        Console.WriteLine(same == s ? "same" : "different");
+        Console.WriteLine(b is Rect ? "rect" : "not a rect");
+    }
+}
+
+public abstract class Shape
+{
+    public string label;
+    public static int created = 0;
+
+    public Shape(string label)
+    {
+        this.label = label;
+        Shape.created++;
+    }
+
+    public abstract int area();
+
+    public virtual string name()
+    {
+        return "shape";
+    }
+
+    public string describe()
+    {
+        return this.label + ": " + this.name() + " with area " + this.area();
+    }
+}
+
+public class Rect : Shape
+{
+    public int width;
+    public int height;
+
+    public Rect(string label, int width, int height) : base(label)
+    {
+        this.width = width;
+        this.height = height;
+    }
+
+    public override int area()
+    {
+        return this.width * this.height;
+    }
+
+    public override string name()
+    {
+        return "rect " + this.width + "x" + this.height;
+    }
+}
+
+public class Square : Rect
+{
+    public Square(string label, int side) : base(label, side, side)
+    {
+    }
+
+    public override string name()
+    {
+        return "square, a kind of " + base.name();
+    }
+
+    public int side()
+    {
+        return this.width;
+    }
+}
+
+public class Blob : Shape
+{
+    public Blob() : base("blob")
+    {
+    }
+
+    public override int area()
+    {
+        return 7;
+    }
+}
+
+public class Node
+{
+    public Shape shape;
+    public Node next;
+
+    public Node(Shape shape, Node next)
+    {
+        this.shape = shape;
+        this.next = next;
+    }
+}

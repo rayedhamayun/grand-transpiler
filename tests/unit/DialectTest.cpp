@@ -300,4 +300,67 @@ TEST_F(DialectTest, RejectsBadAccess) {
     })", "only class members have an access level");
 }
 
+static const char *kHierarchy = R"(
+    grand.class abstract @Animal {
+      grand.func @__ctor() attributes {ctor} {
+        %0 = grand.int_lit 0 : !grand.int<32>
+      }
+      grand.func @sound() -> !grand.string attributes {is_abstract}
+      grand.func @name() -> !grand.string {
+        %0 = grand.str_lit "animal"
+        grand.return %0 : !grand.string
+      }
+    }
+    grand.class @Dog extends @Animal {
+      grand.func @__ctor() attributes {ctor} {
+        grand.super_init() ctor @__ctor
+      }
+      grand.func @sound() -> !grand.string {
+        %0 = grand.super_call @Animal::@name() : () -> !grand.string
+        grand.return %0 : !grand.string
+      }
+    }
+    grand.class @Cat {
+    })";
+
+TEST_F(DialectTest, Inheritance) {
+  expectRoundTrip(std::string(kHierarchy) + R"(
+    grand.func @f() -> !grand.bool {
+      %0 = grand.new() ctor @__ctor : () -> !grand.class<@Dog>
+      %1 = grand.upcast %0 : !grand.class<@Dog> -> !grand.class<@Animal>
+      %2 = grand.instance_of %1, @Dog : !grand.class<@Animal>
+      %3 = grand.null : !grand.class<@Animal>
+      %4 = grand.downcast %3 : !grand.class<@Animal> -> !grand.class<@Dog>
+      grand.return %2 : !grand.bool
+    })");
+}
+
+TEST_F(DialectTest, RejectsCastsBetweenUnrelatedClasses) {
+  expectRejected(std::string(kHierarchy) + R"(
+    grand.func @f() {
+      %0 = grand.null : !grand.class<@Cat>
+      %1 = grand.upcast %0 : !grand.class<@Cat> -> !grand.class<@Animal>
+    })", "result must be a base class");
+  expectRejected(std::string(kHierarchy) + R"(
+    grand.func @f() {
+      %0 = grand.null : !grand.class<@Dog>
+      %1 = grand.downcast %0 : !grand.class<@Dog> -> !grand.class<@Animal>
+    })", "result must derive from");
+}
+
+TEST_F(DialectTest, RejectsNewOfAbstractClass) {
+  expectRejected(std::string(kHierarchy) + R"(
+    grand.func @f() {
+      %0 = grand.new() ctor @__ctor : () -> !grand.class<@Animal>
+    })", "abstract class");
+}
+
+TEST_F(DialectTest, RejectsInheritanceCycle) {
+  expectRejected(R"(
+    grand.class @A extends @B {
+    }
+    grand.class @B extends @A {
+    })", "inheritance cycle");
+}
+
 } // namespace

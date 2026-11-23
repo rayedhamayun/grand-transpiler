@@ -33,6 +33,10 @@ protected:
              nullableTypeName(var.getRef().getType().getPointee()) + " = null";
     if (init.empty())
       return "let " + name + ": " + typeName(var.getRef().getType().getPointee());
+    // TypeScript would infer the narrower class of an upcast initialiser.
+    if (var.getInit().getDefiningOp<UpcastOp>())
+      return (isReassigned(var) ? "let " : "const ") + name + ": " +
+             typeName(var.getRef().getType().getPointee()) + " = " + init;
     return (isReassigned(var) ? "let " : "const ") + name + " = " + init;
   }
 
@@ -74,7 +78,22 @@ protected:
     return {};
   }
 
-  std::string classHeader(const std::string &name) override { return "export class " + name; }
+  std::string classHeader(ClassOp cls) override {
+    std::string base = baseNameOf(cls);
+    return std::string("export ") + (cls.getIsAbstract() ? "abstract " : "") + "class " +
+           classNameOf(cls.getInstanceType()) + (base.empty() ? "" : " extends " + base);
+  }
+
+  // A derived constructor must call super() before using `this`.
+  std::string superInitStatement(SuperInitOp op) override {
+    return "super(" + argumentList(op.getArgs()) + ")";
+  }
+
+  // `as` is unchecked in TypeScript, so casts go through a helper that throws
+  // as Java and C# do.
+  Expr downcast(const Expr &value, Type target) override {
+    return {"checkedCast(" + value.text + ", " + typeName(target) + ")"};
+  }
 
   // Uninitialised fields are undefined in TypeScript, so every field gets the
   // value it would have in Java and C#.
@@ -115,14 +134,29 @@ protected:
   }
 
   std::string methodHeader(FuncOp method) override {
-    return modifiers(method, method.getIsStatic(), false) + nameOf(method, method.getSymName()) +
-           "(" + paramList(method, false) + "): " + resultTypeName(method);
+    return modifiers(method, method.getIsStatic(), false) +
+           (method.getIsAbstract() ? "abstract " : "") + (isOverride(method) ? "override " : "") +
+           nameOf(method, method.getSymName()) + "(" + paramList(method, false) +
+           "): " + resultTypeName(method);
   }
 
   void emitModule(ModuleOp module) override {
     bool first = true;
-    // Classes come first: top-level code and global initialisers may create objects.
-    for (ClassOp cls : module.getOps<ClassOp>()) {
+    bool casts = false;
+    module.walk([&](DowncastOp) { casts = true; });
+    if (casts) {
+      first = false;
+      openBlock("function checkedCast<T>(value: object | null, type: abstract new (...args: "
+                "never[]) => T): T");
+      openBlock("if (value !== null && !(value instanceof type))");
+      line("throw new TypeError(\"cannot cast to \" + type.name);");
+      closeBlock();
+      line("return value as T;");
+      closeBlock();
+    }
+    // Classes come first, base classes before derived ones: top-level code
+    // and global initialisers may create objects.
+    for (ClassOp cls : classesBaseFirst(module)) {
       if (!first)
         blank();
       first = false;
