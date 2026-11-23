@@ -339,14 +339,140 @@ TEST(Classes, MemberNamesAreLegalised) {
   )");
   EXPECT_CONTAINS(java.output, "public int size()");
 
-  // A class may not take the name of the class that wraps the program.
+  // A class named like the class that wraps the program becomes part of it.
   Result wrapped = translate("java", "csharp", R"(
     class Prog { int x; Prog() {} }
     class P { static int f() { return new Prog().x; } }
   )");
   ASSERT_FALSE(wrapped.diagnostics.hasErrors());
-  EXPECT_CONTAINS(wrapped.output, "public class Prog_2");
-  EXPECT_CONTAINS(wrapped.output, "new Prog_2().x");
+  EXPECT_CONTAINS(wrapped.output, "public class Prog\n{\n    public int x;");
+  EXPECT_CONTAINS(wrapped.output, "public Prog()");
+  EXPECT_CONTAINS(wrapped.output, "public static int f()");
+  EXPECT_LACKS(wrapped.output, "Prog_2");
+
+  // Another class of that name is renamed.
+  Result renamed = translate("typescript", "java", R"(
+    class Prog { x = 1; }
+    function f(): number { return new Prog().x; }
+  )");
+  ASSERT_FALSE(renamed.diagnostics.hasErrors());
+  EXPECT_CONTAINS(renamed.output, "public class Prog {\n    public int x = 1;");
+  EXPECT_CONTAINS(renamed.output, "public static int f()");
+}
+
+TEST(Statics, StaticMembersOfClassesWithObjects) {
+  const char *source = R"(
+    class Counter {
+      private static int created = 0;
+      static final int LIMIT = 2;
+      int id;
+      Counter() { created++; id = created; }
+      static Counter make() { return created < LIMIT ? new Counter() : null; }
+      static int count() { return created; }
+      int next() { return id + count(); }
+    }
+    public class P { public static int f() { Counter a = Counter.make(); return a.next() + Counter.LIMIT; } }
+  )";
+  Result ts = translate("java", "typescript", source);
+  ASSERT_FALSE(ts.diagnostics.hasErrors());
+  EXPECT_CONTAINS(ts.output, "private static created: number = 0;");
+  EXPECT_CONTAINS(ts.output, "static readonly LIMIT: number = 2;");
+  EXPECT_CONTAINS(ts.output, "Counter.created++;");
+  EXPECT_CONTAINS(ts.output, "static make(): Counter {");
+  EXPECT_CONTAINS(ts.output, "return Counter.created < Counter.LIMIT ? new Counter() : null;");
+  EXPECT_CONTAINS(ts.output, "return this.id + Counter.count();");
+  EXPECT_CONTAINS(ts.output, "const a = Counter.make();");
+
+  Result cs = translate("java", "csharp", source);
+  ASSERT_FALSE(cs.diagnostics.hasErrors());
+  EXPECT_CONTAINS(cs.output, "private static int created = 0;");
+  EXPECT_CONTAINS(cs.output, "public const int LIMIT = 2;");
+  EXPECT_CONTAINS(cs.output, "public static Counter make()");
+
+  Result back = translate("typescript", "java", ts.output);
+  ASSERT_FALSE(back.diagnostics.hasErrors());
+  EXPECT_CONTAINS(back.output, "private static int created = 0;");
+}
+
+TEST(Statics, StaticContextsHaveNoObject) {
+  expectError("java", "class A { int x; A() {} static int f() { return x; } } public class P {}",
+              "instance field 'x' cannot be used in a static method");
+  expectError("java", "class A { A() {} static A f() { return this; } } public class P {}",
+              "'this' cannot be used in a static method");
+  expectError("java", "class A { A() {} void g() {} static void f() { g(); } } public class P {}",
+              "cannot be called from a static method");
+  expectError("java", "class A { A() {} static void s() {} void g() { new A().s(); } } public class P {}",
+              "must be called through its class");
+  expectError("java", "class A { A() {} void g() {} } class P { static void f() { A.g(); } }",
+              "is not static");
+  expectError("typescript", "class A { static n = 1; static f(): number { return this.n; } }",
+              "'this' cannot be used in a static method");
+}
+
+TEST(Statics, ProgramClassWithObjects) {
+  // `run` stays a module function even though its class has objects.
+  const char *source = R"(
+    public class Prog {
+      int value;
+      Prog(int value) { this.value = value; }
+      int twice() { return value * 2; }
+      static int base = 10;
+      public static int run() { return new Prog(base).twice(); }
+    }
+  )";
+  Result ts = translate("java", "typescript", source);
+  ASSERT_FALSE(ts.diagnostics.hasErrors());
+  EXPECT_CONTAINS(ts.output, "export class Prog {");
+  EXPECT_CONTAINS(ts.output, "export let base = 10;");
+  EXPECT_CONTAINS(ts.output, "export function run(): number {");
+  EXPECT_CONTAINS(ts.output, "return new Prog(base).twice();");
+
+  Result java = translate("java", "java", source);
+  ASSERT_FALSE(java.diagnostics.hasErrors());
+  EXPECT_CONTAINS(java.output, "public class Prog {");
+  EXPECT_CONTAINS(java.output, "public Prog(int value)");
+  EXPECT_CONTAINS(java.output, "public static int run()");
+  EXPECT_LACKS(java.output, "class Prog_2");
+}
+
+TEST(Access, PrivateAndProtectedCarryOver) {
+  Result r = translate("csharp", "typescript", R"(
+    class A { int hidden; protected int shared; public int open;
+              public A() {} private int Peek() { return hidden; } }
+  )");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "private hidden: number = 0;");
+  EXPECT_CONTAINS(r.output, "protected shared: number = 0;");
+  EXPECT_CONTAINS(r.output, "    open: number = 0;");
+  EXPECT_CONTAINS(r.output, "private Peek(): number {");
+
+  // Java's protected also grants package access, so it becomes public.
+  Result java = translate("java", "csharp", R"(
+    class A { private int a; protected int b; int c; A() {} }
+  )");
+  ASSERT_FALSE(java.diagnostics.hasErrors());
+  EXPECT_CONTAINS(java.output, "private int a;");
+  EXPECT_CONTAINS(java.output, "public int b;");
+  EXPECT_CONTAINS(java.output, "public int c;");
+}
+
+TEST(Properties, AutoPropertiesBecomeFields) {
+  Result r = translate("csharp", "java", R"(
+    class A {
+      public int Count { get; set; } = 3;
+      public string Name { get; }
+      public static int Made { get; private set; }
+      public A(string name) { Name = name; Made++; }
+    }
+    public class P {}
+  )");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "public int Count = 3;");
+  EXPECT_CONTAINS(r.output, "public final String Name;");
+  EXPECT_CONTAINS(r.output, "public static int Made = 0;");
+  EXPECT_CONTAINS(r.output, "A.Made++;");
+  expectError("csharp", "class A { public int X { get { return 1; } } public A() {} }",
+              "properties with bodies");
 }
 
 TEST(Classes, NullNeedsAKnownClass) {
@@ -362,8 +488,6 @@ TEST(Classes, NullNeedsAKnownClass) {
 TEST(Classes, UnhandledCasesAreErrors) {
   expectError("java", "class A { A() {} } class B extends A { B() {} }", "inheritance");
   expectError("java", "interface I {}", "interfaces");
-  expectError("java", "class A { int x; static int y; A() {} } class P {}",
-              "static members of a class with objects");
   expectError("java", "class A { A() { this(1); } A(int x) {} }", "constructor chaining");
   expectError("java", "class A { A() {} class B {} }", "nested classes");
   expectError("java", "abstract class A { A() {} }", "abstract classes");
@@ -372,14 +496,13 @@ TEST(Classes, UnhandledCasesAreErrors) {
   expectError("java", "class A { A() {} } class P { static void f() { new A().g(); } }",
               "has no method 'g'");
   expectError("csharp", "struct S { public int x; }", "copied by value");
-  expectError("csharp", "class A { public int X { get; set; } public A() {} }", "properties");
   expectError("csharp", "class A { public A() {} public virtual int F() { return 1; } }",
               "'virtual' methods");
   expectError("csharp", "class A { public A() : this(1) {} public A(int x) {} }",
               "constructor chaining");
   expectError("typescript", "class A { constructor(private x: number) {} }",
               "parameter properties");
-  expectError("typescript", "class A { static n = 1; }", "static members");
+  expectError("typescript", "class A { #n = 1; }", "#private");
   expectError("typescript", "class A {} class B extends A {}", "inheritance");
 
   // TypeScript has one constructor per class.
@@ -398,7 +521,6 @@ TEST(Classes, UnhandledCasesAreErrors) {
 }
 
 TEST(Errors, UnsupportedConstructs) {
-  expectError("java", "class A {} class B {}", "only one class");
   expectError("java", "class A { void f() { int[] x; } }", "unsupported type");
   expectError("java", "class A { void f() { switch (1) { default: break; } } }",
               "unsupported construct");

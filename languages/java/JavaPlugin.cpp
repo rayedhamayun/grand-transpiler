@@ -50,8 +50,18 @@ protected:
   // only one public class in a file.
   std::string classHeader(const std::string &name) override { return "class " + name; }
 
+  std::string globalDeclaration(GlobalOp global, const std::string &visibility) {
+    return visibility + " static " + (global.getIsConst() ? "final " : "") +
+           typeName(global.getType()) + " " + nameOf(global, global.getSymName()) + " = " +
+           globalInit(global);
+  }
+
+  std::string staticFieldDeclaration(GlobalOp global) override {
+    return globalDeclaration(global, visibilityOf(global));
+  }
+
   std::string fieldDeclaration(FieldOp field, const std::string &init) override {
-    std::string declaration = std::string("public ") + (field.getIsConst() ? "final " : "") +
+    std::string declaration = visibilityOf(field) + " " + (field.getIsConst() ? "final " : "") +
                               typeName(field.getType()) + " " +
                               nameOf(field, field.getSymName());
     return init.empty() ? declaration : declaration + " = " + init;
@@ -59,15 +69,18 @@ protected:
 
   std::string constructorHeader(FuncOp ctor) override {
     auto cls = cast<ClassOp>(ctor->getParentOp());
-    return "public " + classNameOf(cls.getInstanceType()) + "(" + paramList(ctor, true) + ")";
+    return visibilityOf(ctor) + " " + classNameOf(cls.getInstanceType()) + "(" +
+           paramList(ctor, true) + ")";
   }
 
   std::string methodHeader(FuncOp method) override {
-    return "public " + resultTypeName(method) + " " + nameOf(method, method.getSymName()) + "(" +
+    return visibilityOf(method) + (method.getIsStatic() ? " static " : " ") +
+           resultTypeName(method) + " " + nameOf(method, method.getSymName()) + "(" +
            paramList(method, true) + ")";
   }
 
   void emitModule(ModuleOp module) override {
+    ClassOp merged = mergedClass(module);
     openBlock("public class " + className);
     bool first = true;
     auto separate = [&] {
@@ -77,10 +90,10 @@ protected:
     };
     for (GlobalOp global : module.getOps<GlobalOp>()) {
       first = false;
-      line(std::string("public static ") + (global.getIsConst() ? "final " : "") +
-           typeName(global.getType()) + " " + symbolNames.lookup(global.getSymName()) + " = " +
-           globalInit(global) + ";");
+      line(globalDeclaration(global, "public") + ";");
     }
+    if (merged)
+      emitClassMembers(merged, first);
     for (FuncOp func : module.getOps<FuncOp>()) {
       separate();
       std::string result =
@@ -95,6 +108,8 @@ protected:
     }
     closeBlock();
     for (ClassOp cls : module.getOps<ClassOp>()) {
+      if (cls == merged)
+        continue;
       blank();
       emitClass(cls);
     }
@@ -124,8 +139,9 @@ public:
     return instance;
   }
   OwningOpRef<ModuleOp> importSource(const std::string &source, const std::string &fileName,
-                                     MLIRContext &context, Diagnostics &diagnostics) const override {
-    return importJava(source, fileName, context, diagnostics);
+                                     MLIRContext &context, Diagnostics &diagnostics,
+                                     const ImportOptions &options) const override {
+    return importJava(source, fileName, context, diagnostics, options);
   }
   std::string emit(ModuleOp module, const EmitOptions &options) const override {
     return JavaEmitter().emit(module, options);

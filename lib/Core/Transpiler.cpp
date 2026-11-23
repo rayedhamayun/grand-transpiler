@@ -44,7 +44,8 @@ std::string grand::transpile(const TranspileRequest &request, Diagnostics &diagn
   MlirDiagnosticBridge bridge(context, diagnostics);
 
   auto module =
-      request.from->importSource(request.source, request.fileName, context, diagnostics);
+      request.from->importSource(request.source, request.fileName, context, diagnostics,
+                                 ImportOptions{request.options.className});
   if (!module || diagnostics.hasErrors())
     return {};
   if (mlir::failed(mlir::verify(*module)))
@@ -76,7 +77,7 @@ std::string grand::importToIR(const std::string &source, const std::string &file
   registerGrandDialect(context);
   MlirDiagnosticBridge bridge(context, diagnostics);
 
-  auto module = from.importSource(source, fileName, context, diagnostics);
+  auto module = from.importSource(source, fileName, context, diagnostics, ImportOptions{});
   if (!module || diagnostics.hasErrors() || mlir::failed(mlir::verify(*module)))
     return {};
   std::string out;

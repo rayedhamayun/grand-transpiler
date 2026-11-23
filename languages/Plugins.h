@@ -6,15 +6,18 @@
 namespace grand {
 
 mlir::OwningOpRef<mlir::ModuleOp> importJava(const std::string &source, const std::string &fileName,
-                                             mlir::MLIRContext &context, Diagnostics &diagnostics);
+                                             mlir::MLIRContext &context, Diagnostics &diagnostics,
+                                             const ImportOptions &options);
 mlir::OwningOpRef<mlir::ModuleOp> importCSharp(const std::string &source,
                                                const std::string &fileName,
                                                mlir::MLIRContext &context,
-                                               Diagnostics &diagnostics);
+                                               Diagnostics &diagnostics,
+                                               const ImportOptions &options);
 mlir::OwningOpRef<mlir::ModuleOp> importTypeScript(const std::string &source,
                                                    const std::string &fileName,
                                                    mlir::MLIRContext &context,
-                                                   Diagnostics &diagnostics);
+                                                   Diagnostics &diagnostics,
+                                                   const ImportOptions &options);
 
 const LanguagePlugin &javaPlugin();
 const LanguagePlugin &csharpPlugin();

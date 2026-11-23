@@ -261,4 +261,43 @@ TEST_F(DialectTest, RejectsUntypedNullAndObjectOrdering) {
     })", "objects support only eq and ne");
 }
 
+TEST_F(DialectTest, StaticMembersAndAccess) {
+  expectRoundTrip(R"(
+    grand.class @Counter {
+      grand.global @made : !grand.int<32> {
+      } {access = "private"}
+      grand.func @make() -> !grand.class<@Counter> attributes {is_static} {
+        %0 = grand.global_ref @Counter::@made : !grand.ref<!grand.int<32>>
+        %1 = grand.incdec %0 1 : !grand.ref<!grand.int<32>> -> !grand.int<32>
+        %2 = grand.new() : () -> !grand.class<@Counter>
+        grand.return %2 : !grand.class<@Counter>
+      }
+    }
+    grand.func @f() -> !grand.class<@Counter> {
+      %0 = grand.call @Counter::@make() : () -> !grand.class<@Counter>
+      grand.return %0 : !grand.class<@Counter>
+    })");
+}
+
+TEST_F(DialectTest, RejectsThisInStaticMethod) {
+  expectRejected(R"(
+    grand.class @A {
+      grand.func @f() attributes {is_static} {
+        %0 = grand.this : !grand.class<@A>
+      }
+    })", "must be inside a method");
+}
+
+TEST_F(DialectTest, RejectsBadAccess) {
+  expectRejected(R"(
+    grand.class @A {
+      grand.field @x : !grand.int<32> {
+      } {access = "internal"}
+    })", "access must be private or protected");
+  expectRejected(R"(
+    grand.func @f() attributes {access = "private"} {
+      %0 = grand.int_lit 1 : !grand.int<32>
+    })", "only class members have an access level");
+}
+
 } // namespace

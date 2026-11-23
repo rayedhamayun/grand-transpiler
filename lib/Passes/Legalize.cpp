@@ -174,11 +174,13 @@ void nameLocals(Block &block, std::set<std::string> visible, const TargetProfile
 
 // Names the fields and methods of one class. Constructors take the class's name.
 void assignMemberNames(ClassOp cls, const std::string &className, const TargetProfile &target,
-                       Diagnostics &diagnostics) {
+                       Diagnostics &diagnostics, const std::set<std::string> &reserved) {
   MLIRContext *context = cls.getContext();
   // C# rejects a member named after its class, and TypeScript reserves
   // `constructor`.
-  std::set<std::string> fieldNames = {className, "constructor"};
+  std::set<std::string> fieldNames = reserved;
+  fieldNames.insert(className);
+  fieldNames.insert("constructor");
   std::set<std::string> methodNames = fieldNames;
   auto rename = [&](Operation *op, const std::string &source, const std::string &name,
                     std::set<std::string> &taken) {
@@ -192,6 +194,10 @@ void assignMemberNames(ClassOp cls, const std::string &className, const TargetPr
   for (FieldOp field : cls.getOps<FieldOp>()) {
     std::string source = field.getSymName().str();
     rename(field, source, uniqueName(legalName(source, target), fieldNames), fieldNames);
+  }
+  for (GlobalOp global : cls.getOps<GlobalOp>()) {
+    std::string source = global.getSymName().str();
+    rename(global, source, uniqueName(legalName(source, target), fieldNames), fieldNames);
   }
   // Java keeps fields and methods apart; C# and TypeScript do not.
   if (!target.separateFieldAndMethodNames)
@@ -237,15 +243,20 @@ void assignNames(ModuleOp module, const TargetProfile &target, Diagnostics &diag
 
   // Classes share the module's namespace, and in Java and C# sit beside the
   // class that wraps the program.
+  // A class named like the wrapper is printed as part of it.
+  ClassOp merged;
   if (target.wrapsInClass)
     taken.insert(wrapperName);
   for (ClassOp cls : module.getOps<ClassOp>()) {
     std::string source = cls.getSymName().str();
-    rename(cls, source, uniqueName(legalName(source, target), taken));
+    std::string name = legalName(source, target);
+    if (target.wrapsInClass && name == wrapperName && !merged) {
+      merged = cls;
+      rename(cls, source, name);
+      continue;
+    }
+    rename(cls, source, uniqueName(name, taken));
   }
-  for (ClassOp cls : module.getOps<ClassOp>())
-    assignMemberNames(cls, cast<StringAttr>(cls->getAttr(kEmitNameAttr)).str(), target,
-                      diagnostics);
 
   for (GlobalOp global : module.getOps<GlobalOp>()) {
     std::string source = global.getSymName().str();
@@ -270,6 +281,11 @@ void assignNames(ModuleOp module, const TargetProfile &target, Diagnostics &diag
     }
     rename(func, source, name);
   }
+
+  // The merged class shares the wrapper with the module's functions and globals.
+  for (ClassOp cls : module.getOps<ClassOp>())
+    assignMemberNames(cls, cast<StringAttr>(cls->getAttr(kEmitNameAttr)).str(), target,
+                      diagnostics, cls == merged ? taken : std::set<std::string>());
 
   for (ClassOp cls : module.getOps<ClassOp>())
     for (FuncOp func : cls.getOps<FuncOp>())

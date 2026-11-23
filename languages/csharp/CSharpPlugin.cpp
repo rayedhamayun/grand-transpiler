@@ -50,8 +50,21 @@ protected:
 
   std::string classHeader(const std::string &name) override { return "public class " + name; }
 
+  // `const` needs a compile-time constant; other constants are `static readonly`.
+  std::string globalDeclaration(GlobalOp global, const std::string &visibility) {
+    Region &init = global.getInit();
+    bool literal = !init.empty() && isLiteral(regionValue(init));
+    std::string modifier = !global.getIsConst() ? "static " : literal ? "const " : "static readonly ";
+    return visibility + " " + modifier + typeName(global.getType()) + " " +
+           nameOf(global, global.getSymName()) + " = " + globalInit(global);
+  }
+
+  std::string staticFieldDeclaration(GlobalOp global) override {
+    return globalDeclaration(global, visibilityOf(global));
+  }
+
   std::string fieldDeclaration(FieldOp field, const std::string &init) override {
-    std::string declaration = std::string("public ") + (field.getIsConst() ? "readonly " : "") +
+    std::string declaration = visibilityOf(field) + " " + (field.getIsConst() ? "readonly " : "") +
                               typeName(field.getType()) + " " +
                               nameOf(field, field.getSymName());
     return init.empty() ? declaration : declaration + " = " + init;
@@ -59,27 +72,28 @@ protected:
 
   std::string constructorHeader(FuncOp ctor) override {
     auto cls = cast<ClassOp>(ctor->getParentOp());
-    return "public " + classNameOf(cls.getInstanceType()) + "(" + paramList(ctor, true) + ")";
+    return visibilityOf(ctor) + " " + classNameOf(cls.getInstanceType()) + "(" +
+           paramList(ctor, true) + ")";
   }
 
   std::string methodHeader(FuncOp method) override {
-    return "public " + resultTypeName(method) + " " + nameOf(method, method.getSymName()) + "(" +
+    return visibilityOf(method) + (method.getIsStatic() ? " static " : " ") +
+           resultTypeName(method) + " " + nameOf(method, method.getSymName()) + "(" +
            paramList(method, true) + ")";
   }
 
   void emitModule(ModuleOp module) override {
     line("using System;");
     blank();
+    ClassOp merged = mergedClass(module);
     openBlock("public class " + className);
     bool first = true;
     for (GlobalOp global : module.getOps<GlobalOp>()) {
       first = false;
-      Region &init = global.getInit();
-      bool literal = !init.empty() && isLiteral(regionValue(init));
-      std::string modifier = !global.getIsConst() ? "static " : literal ? "const " : "static readonly ";
-      line("public " + modifier + typeName(global.getType()) + " " +
-           symbolNames.lookup(global.getSymName()) + " = " + globalInit(global) + ";");
+      line(globalDeclaration(global, "public") + ";");
     }
+    if (merged)
+      emitClassMembers(merged, first);
     for (FuncOp func : module.getOps<FuncOp>()) {
       if (!first)
         blank();
@@ -96,6 +110,8 @@ protected:
     }
     closeBlock();
     for (ClassOp cls : module.getOps<ClassOp>()) {
+      if (cls == merged)
+        continue;
       blank();
       emitClass(cls);
     }
@@ -128,8 +144,9 @@ public:
     return instance;
   }
   OwningOpRef<ModuleOp> importSource(const std::string &source, const std::string &fileName,
-                                     MLIRContext &context, Diagnostics &diagnostics) const override {
-    return importCSharp(source, fileName, context, diagnostics);
+                                     MLIRContext &context, Diagnostics &diagnostics,
+                                     const ImportOptions &options) const override {
+    return importCSharp(source, fileName, context, diagnostics, options);
   }
   std::string emit(ModuleOp module, const EmitOptions &options) const override {
     return CSharpEmitter().emit(module, options);

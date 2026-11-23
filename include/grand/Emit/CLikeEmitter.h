@@ -60,6 +60,7 @@ protected:
   virtual std::string fieldDeclaration(FieldOp field, const std::string &init) = 0;
   virtual std::string constructorHeader(FuncOp ctor) = 0;
   virtual std::string methodHeader(FuncOp method) = 0;
+  virtual std::string staticFieldDeclaration(GlobalOp global) = 0;
 
   // Returns text for `target op= value` when the language has no such form.
   virtual std::string compoundFallback(const std::string &, const std::string &, const Expr &) {
@@ -88,6 +89,15 @@ protected:
   std::string globalInit(GlobalOp global);
   std::string defaultValue(mlir::Type type);
   void emitClass(ClassOp cls);
+  // Prints a class's fields, static fields, constructors and methods.
+  void emitClassMembers(ClassOp cls, bool &first);
+  // In Java and C#, a class named like the program's class is printed as part
+  // of it.
+  ClassOp mergedClass(mlir::ModuleOp module);
+  // `public`, `private` or `protected`.
+  std::string visibilityOf(mlir::Operation *op);
+  // The printed form of `@f` or `@Cls::@f`.
+  std::string symbolText(mlir::SymbolRefAttr symbol);
   // The printed name of a class, or of a field or method of a class.
   std::string classNameOf(mlir::Type type);
   std::string memberName(mlir::Type classType, llvm::StringRef symbol);

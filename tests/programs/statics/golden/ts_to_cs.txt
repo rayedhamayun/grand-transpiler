@@ -1,0 +1,89 @@
+using System;
+
+public class Prog
+{
+    public static int runs = 0;
+
+    public static void run()
+    {
+        runs++;
+        Ticket a = Ticket.issue("ann");
+        Ticket b = Ticket.issue("bob");
+        Ticket c = Ticket.issue("cy");
+        Ticket d = Ticket.issue("dee");
+        Console.WriteLine(a.describe());
+        Console.WriteLine(b.describe());
+        Console.WriteLine(c.describe());
+        Console.WriteLine(d == null ? "sold out" : d.describe());
+        Console.WriteLine(Ticket.remaining());
+        Console.WriteLine(Geometry.distance2(1, 2, 4, 6));
+        Tally p = new Tally(5);
+        p.add(Geometry.square(3));
+        Console.WriteLine(p.getTotal() + " " + runs + " " + p.count);
+    }
+}
+
+public class Ticket
+{
+    private readonly int number;
+    private string holder;
+    private static int issued = 0;
+    public const int LIMIT = 3;
+
+    private Ticket(string holder)
+    {
+        Ticket.issued++;
+        this.number = Ticket.issued;
+        this.holder = holder;
+    }
+
+    public static Ticket issue(string holder)
+    {
+        return Ticket.issued < Ticket.LIMIT ? new Ticket(holder) : null;
+    }
+
+    public static int remaining()
+    {
+        return Ticket.LIMIT - Ticket.issued;
+    }
+
+    public string describe()
+    {
+        return this.holder + " #" + this.number + (this.number == Ticket.LIMIT ? " (last)" : "");
+    }
+}
+
+public class Geometry
+{
+    public static int square(int x)
+    {
+        return x * x;
+    }
+
+    public static int distance2(int x1, int y1, int x2, int y2)
+    {
+        return Geometry.square(x2 - x1) + Geometry.square(y2 - y1);
+    }
+}
+
+public class Tally
+{
+    private int total;
+    public int count = 0;
+
+    public Tally(int start)
+    {
+        this.total = start;
+    }
+
+    public void add(int amount)
+    {
+        this.total += amount;
+        this.count++;
+    }
+
+    public int getTotal()
+    {
+        return this.total;
+    }
+}

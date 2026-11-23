@@ -229,9 +229,12 @@ OwningOpRef<ModuleOp> CStyleImporter::run(const TSLanguage *language,
     createGlobalOps();
     for (Global *global : globalOrder)
       importGlobal(*global);
-    for (auto &cls : classes)
+    for (auto &cls : classes) {
+      for (auto &global : cls->statics)
+        importGlobal(*global);
       for (auto &field : cls->fields)
         importField(*field);
+    }
     for (Function *function : functionOrder)
       importFunction(*function);
     for (auto &cls : classes)
@@ -298,7 +301,7 @@ Type CStyleImporter::classType(const std::string &name) { return ClassType::get(
 CStyleImporter::Field &CStyleImporter::addField(ClassInfo &cls, const std::string &name,
                                                 TSNode declaration, Type type,
                                                 TSNode initializer, bool isConst) {
-  if (cls.findField(name))
+  if (cls.findField(name) || cls.findStatic(name))
     fail(declaration, "field '" + name + "' is declared twice");
   auto field = std::make_unique<Field>();
   field->name = name;
@@ -309,6 +312,49 @@ CStyleImporter::Field &CStyleImporter::addField(ClassInfo &cls, const std::strin
   field->owner = &cls;
   cls.fields.push_back(std::move(field));
   return *cls.fields.back();
+}
+
+CStyleImporter::Global &CStyleImporter::addStatic(ClassInfo &cls, const std::string &name,
+                                                  TSNode declaration, Type type,
+                                                  TSNode initializer, bool isConst) {
+  if (cls.findField(name) || cls.findStatic(name))
+    fail(declaration, "field '" + name + "' is declared twice");
+  auto global = std::make_unique<Global>();
+  global->name = name;
+  global->declaration = declaration;
+  global->type = type;
+  global->initializer = initializer;
+  global->isConst = isConst;
+  global->owner = &cls;
+  cls.statics.push_back(std::move(global));
+  return *cls.statics.back();
+}
+
+int CStyleImporter::chooseProgramClass(const std::vector<TSNode> &classes,
+                                       const std::function<bool(TSNode)> &hasEntry,
+                                       const std::function<bool(TSNode)> &isPublic,
+                                       const std::function<bool(TSNode)> &isStaticOnly) {
+  for (size_t i = 0; i < classes.size(); ++i)
+    if (!programClassHint.empty() && text(field(classes[i], "name")) == programClassHint)
+      return static_cast<int>(i);
+  if (classes.size() == 1)
+    return 0;
+  for (const auto *test : {&hasEntry, &isPublic, &isStaticOnly}) {
+    int found = -1;
+    unsigned count = 0;
+    for (size_t i = 0; i < classes.size(); ++i)
+      if ((*test)(classes[i])) {
+        found = static_cast<int>(i);
+        ++count;
+      }
+    if (count == 1)
+      return found;
+  }
+  return -1;
+}
+
+StringAttr CStyleImporter::visibilityAttr(const std::string &visibility) {
+  return visibility.empty() ? StringAttr() : builder.getStringAttr(visibility);
 }
 
 CStyleImporter::Function &CStyleImporter::addMethod(ClassInfo &cls, const std::string &name) {
@@ -344,7 +390,13 @@ void CStyleImporter::createClassOps() {
       taken.insert(field->name);
       Type placeholder = field->type ? field->type : intType();
       field->op = FieldOp::create(builder, loc(field->declaration), field->name, placeholder,
-                                  field->isConst);
+                                  field->isConst, visibilityAttr(field->visibility));
+    }
+    for (auto &global : cls->statics) {
+      taken.insert(global->name);
+      Type placeholder = global->type ? global->type : intType();
+      global->op = GlobalOp::create(builder, loc(global->declaration), global->name, placeholder,
+                                    global->isConst, visibilityAttr(global->visibility));
     }
     for (auto &member : cls->members) {
       std::string base = member->isCtor ? "__ctor" : member->name;
@@ -364,7 +416,8 @@ void CStyleImporter::createFuncOp(Function &function) {
     type = builder.getFunctionType(function.paramTypes, function.returnType);
   function.op = FuncOp::create(builder, loc(function.declaration), function.symbol, type,
                                ArrayAttr(), ArrayAttr(), /*entry=*/false, StringAttr(),
-                               /*ctor=*/function.isCtor);
+                               /*ctor=*/function.isCtor, /*is_static=*/function.isStatic,
+                               visibilityAttr(function.visibility));
   if (function.isEntry)
     function.op.setEntry(true);
   if (function.symbol != function.name && !function.isCtor)
@@ -383,7 +436,7 @@ void CStyleImporter::createGlobalOps() {
   for (Global *global : globalOrder) {
     Type placeholder = global->type ? global->type : intType();
     global->op = GlobalOp::create(builder, loc(global->declaration), global->name, placeholder,
-                                  global->isConst && !global->deferred);
+                                  global->isConst && !global->deferred, StringAttr());
   }
   for (Function *function : functionOrder)
     createFuncOp(*function);
@@ -399,9 +452,13 @@ void CStyleImporter::importGlobal(Global &global) {
   OpBuilder::InsertionGuard guard(builder);
   auto savedScopes = std::move(scopes);
   Function *savedFunction = currentFunction;
+  ClassInfo *savedClass = currentClass;
+  bool savedStatic = staticContext;
   scopes.clear();
   scopes.emplace_back();
   currentFunction = nullptr;
+  currentClass = global.owner;
+  staticContext = true;
 
   try {
     if (!ts_node_is_null(global.initializer)) {
@@ -433,6 +490,8 @@ void CStyleImporter::importGlobal(Global &global) {
 
   scopes = std::move(savedScopes);
   currentFunction = savedFunction;
+  currentClass = savedClass;
+  staticContext = savedStatic;
   global.state = Global::State::Done;
 }
 
@@ -447,10 +506,12 @@ void CStyleImporter::importField(Field &field) {
   auto savedScopes = std::move(scopes);
   Function *savedFunction = currentFunction;
   ClassInfo *savedClass = currentClass;
+  bool savedStatic = staticContext;
   scopes.clear();
   scopes.emplace_back();
   currentFunction = nullptr;
   currentClass = field.owner;
+  staticContext = false;
 
   try {
     if (!ts_node_is_null(field.initializer)) {
@@ -475,6 +536,7 @@ void CStyleImporter::importField(Field &field) {
   scopes = std::move(savedScopes);
   currentFunction = savedFunction;
   currentClass = savedClass;
+  staticContext = savedStatic;
   field.state = Field::State::Done;
 }
 
@@ -487,10 +549,12 @@ void CStyleImporter::importFunction(Function &function) {
   auto savedScopes = std::move(scopes);
   Function *savedFunction = currentFunction;
   ClassInfo *savedClass = currentClass;
+  bool savedStatic = staticContext;
   scopes.clear();
   scopes.emplace_back();
   currentFunction = &function;
   currentClass = function.owner;
+  staticContext = function.isStatic;
 
   Block &block = function.op.getBody().front();
   builder.setInsertionPointToEnd(&block);
@@ -535,6 +599,7 @@ void CStyleImporter::importFunction(Function &function) {
   scopes = std::move(savedScopes);
   currentFunction = savedFunction;
   currentClass = savedClass;
+  staticContext = savedStatic;
   function.state = Function::State::Done;
 }
 
@@ -723,7 +788,8 @@ void CStyleImporter::declareVariable(TSNode node, const std::string &name, Type 
       Value value = requiredExpr(initializer);
       Type type = global.type ? global.type : value.getType();
       coerce(value, type);
-      auto ref = GlobalRefOp::create(builder, loc(node), RefType::get(&context, type), name);
+      auto ref = GlobalRefOp::create(builder, loc(node), RefType::get(&context, type),
+                                     FlatSymbolRefAttr::get(&context, name));
       StoreOp::create(builder, loc(node), ref, value);
     }
     return;
@@ -1171,14 +1237,21 @@ Value CStyleImporter::lookupRef(TSNode node, const std::string &name) {
     if (found != scope->end())
       return found->second.ref;
   }
-  if (currentClass && implicitThis() && currentClass->findField(name))
-    return fieldRef(node, thisValue(node), name);
+  if (currentClass && implicitThis()) {
+    if (currentClass->findField(name)) {
+      if (staticContext)
+        fail(node, "instance field '" + name + "' cannot be used in a static method");
+      return fieldRef(node, thisValue(node), name);
+    }
+    if (currentClass->findStatic(name))
+      return staticRef(node, *currentClass, name);
+  }
   auto global = globals.find(name);
   if (global == globals.end())
     fail(node, "unknown identifier '" + name + "'");
   importGlobal(*global->second);
-  return GlobalRefOp::create(builder, loc(node),
-                             RefType::get(&context, global->second->type), name);
+  return GlobalRefOp::create(builder, loc(node), RefType::get(&context, global->second->type),
+                             FlatSymbolRefAttr::get(&context, name));
 }
 
 void CStyleImporter::promoteDependencies(const std::vector<TSNode> &initializers,
@@ -1214,6 +1287,8 @@ Value CStyleImporter::refOf(TSNode node) {
     if (!ts_node_is_null(object) && !ts_node_is_null(name)) {
       if (isSelf(text(object)) && isGlobal(text(name)))
         return lookupRef(name, text(name));
+      if (ClassInfo *cls = classNamed(object))
+        return staticRef(node, *cls, text(name));
       Value value = requiredExpr(object);
       if (isa<ClassType>(value.getType()))
         return fieldRef(node, value, text(name));
@@ -1231,6 +1306,10 @@ Value CStyleImporter::member(TSNode node) {
 
   if (isSelf(text(object)) && isGlobal(property)) {
     Value ref = lookupRef(name, property);
+    return LoadOp::create(builder, loc(node), cast<RefType>(ref.getType()).getPointee(), ref);
+  }
+  if (ClassInfo *cls = classNamed(object)) {
+    Value ref = staticRef(node, *cls, property);
     return LoadOp::create(builder, loc(node), cast<RefType>(ref.getType()).getPointee(), ref);
   }
   Value value = requiredExpr(object);
@@ -1302,7 +1381,7 @@ Value CStyleImporter::callFunction(TSNode node, const std::string &name,
                                    std::vector<TSNode> arguments) {
   // In Java and C#, a bare call inside a class may be a method of the class.
   if (currentClass && implicitThis() && currentClass->methods.count(name))
-    return methodCall(node, thisValue(node), name, arguments);
+    return callMember(node, *currentClass, Value(), name, arguments, /*bare=*/true);
 
   auto found = functions.find(name);
   if (found == functions.end())
@@ -1321,7 +1400,7 @@ Value CStyleImporter::callFunction(TSNode node, const std::string &name,
 
   Type result = returnTypeOf(node, *target);
   auto call = CallOp::create(builder, loc(node), result ? TypeRange(result) : TypeRange(),
-                             target->symbol, ValueRange(values));
+                             FlatSymbolRefAttr::get(&context, target->symbol), ValueRange(values));
   return result ? call.getResult() : Value();
 }
 
@@ -1332,6 +1411,8 @@ Value CStyleImporter::callFunction(TSNode node, const std::string &name,
 Value CStyleImporter::thisValue(TSNode node) {
   if (!currentClass)
     fail(node, "'this' is only supported inside a class with instances");
+  if (staticContext)
+    fail(node, "'this' cannot be used in a static method or static field initialiser");
   return ThisOp::create(builder, loc(node), classType(currentClass->name));
 }
 
@@ -1352,20 +1433,80 @@ Value CStyleImporter::methodCall(TSNode node, Value receiver, const std::string 
                                  std::vector<TSNode> arguments) {
   std::string owner = cast<ClassType>(receiver.getType()).getClassName().str();
   ClassInfo *cls = findClass(owner);
-  if (!cls || !cls->methods.count(name))
-    fail(node, "class '" + owner + "' has no method '" + name + "'");
+  if (!cls)
+    fail(node, "unknown class '" + owner + "'");
+  return callMember(node, *cls, receiver, name, std::move(arguments), /*bare=*/false);
+}
+
+Value CStyleImporter::callMember(TSNode node, ClassInfo &cls, Value receiver,
+                                 const std::string &name, std::vector<TSNode> arguments,
+                                 bool bare) {
+  auto found = cls.methods.find(name);
+  if (found == cls.methods.end())
+    fail(node, "class '" + cls.name + "' has no method '" + name + "'");
 
   std::vector<Value> values;
   for (TSNode argument : arguments)
     values.push_back(requiredExpr(argument));
-  Function *target = resolveOverload(cls->methods[name], values);
+  Function *target = resolveOverload(found->second, values);
   if (!target)
-    fail(node, "no method '" + owner + "." + name + "' accepts these arguments");
-
+    fail(node, "no method '" + cls.name + "." + name + "' accepts these arguments");
   Type result = returnTypeOf(node, *target);
-  auto call = MethodCallOp::create(builder, loc(node), result ? TypeRange(result) : TypeRange(),
-                                   receiver, target->symbol, ValueRange(values));
+  SmallVector<Type, 1> results;
+  if (result)
+    results.push_back(result);
+
+  if (target->isStatic) {
+    if (receiver)
+      fail(node, "static method '" + cls.name + "." + name + "' must be called through its class");
+    auto callee = SymbolRefAttr::get(&context, cls.name,
+                                     {FlatSymbolRefAttr::get(&context, target->symbol)});
+    auto call = CallOp::create(builder, loc(node), results, callee, ValueRange(values));
+    return result ? call.getResult() : Value();
+  }
+  if (!receiver) {
+    if (!bare)
+      fail(node, "'" + cls.name + "." + name + "' is not static; call it on an object");
+    if (staticContext)
+      fail(node, "instance method '" + name + "' cannot be called from a static method");
+    receiver = thisValue(node);
+  }
+  auto call = MethodCallOp::create(builder, loc(node), results, receiver, target->symbol,
+                                   ValueRange(values));
   return result ? call.getResult() : Value();
+}
+
+CStyleImporter::ClassInfo *CStyleImporter::classNamed(TSNode node) {
+  std::string k = kind(node);
+  if (k != "identifier" && k != "type_identifier")
+    return nullptr;
+  std::string name = text(node);
+  // A variable of the same name hides the class.
+  for (const auto &scope : scopes)
+    if (scope.count(name))
+      return nullptr;
+  return findClass(name);
+}
+
+bool CStyleImporter::tryClassCall(TSNode node, TSNode object, const std::string &method,
+                                  std::vector<TSNode> arguments, Value &result) {
+  ClassInfo *cls = classNamed(object);
+  if (!cls)
+    return false;
+  result = callMember(node, *cls, Value(), method, std::move(arguments), /*bare=*/false);
+  return true;
+}
+
+Value CStyleImporter::staticRef(TSNode node, ClassInfo &cls, const std::string &name) {
+  Global *global = cls.findStatic(name);
+  if (!global) {
+    if (cls.findField(name))
+      fail(node, "'" + cls.name + "." + name + "' is not static; use it on an object");
+    fail(node, "class '" + cls.name + "' has no static field '" + name + "'");
+  }
+  importGlobal(*global);
+  auto ref = SymbolRefAttr::get(&context, cls.name, {FlatSymbolRefAttr::get(&context, name)});
+  return GlobalRefOp::create(builder, loc(node), RefType::get(&context, global->type), ref);
 }
 
 Value CStyleImporter::newObject(TSNode node, const std::string &name,

@@ -1,0 +1,85 @@
+using System;
+
+public class Prog
+{
+    public static int Runs = 0;
+    private int total;
+    public int Count;
+
+    public Prog(int start)
+    {
+        this.total = start;
+    }
+
+    public void Add(int amount)
+    {
+        this.total += amount;
+        this.Count++;
+    }
+
+    public int Total()
+    {
+        return this.total;
+    }
+
+    public static void run()
+    {
+        Runs++;
+        Ticket a = Ticket.Issue("ann");
+        Ticket b = Ticket.Issue("bob");
+        Ticket c = Ticket.Issue("cy");
+        Ticket d = Ticket.Issue("dee");
+        Console.WriteLine(a.Describe());
+        Console.WriteLine(b.Describe());
+        Console.WriteLine(c.Describe());
+        Console.WriteLine(d == null ? "sold out" : d.Describe());
+        Console.WriteLine(Ticket.Remaining());
+        Console.WriteLine(Geometry.Distance2(1, 2, 4, 6));
+        Prog p = new Prog(5);
+        p.Add(Geometry.Square(3));
+        Console.WriteLine(p.Total() + " " + Runs + " " + p.Count);
+    }
+}
+
+public class Ticket
+{
+    private readonly int number;
+    private string holder;
+    private static int issued = 0;
+    public const int Limit = 3;
+
+    private Ticket(string holder)
+    {
+        Ticket.issued++;
+        this.number = Ticket.issued;
+        this.holder = holder;
+    }
+
+    public static Ticket Issue(string holder)
+    {
+        return Ticket.issued < Ticket.Limit ? new Ticket(holder) : null;
+    }
+
+    public static int Remaining()
+    {
+        return Ticket.Limit - Ticket.issued;
+    }
+
+    public string Describe()
+    {
+        return this.holder + " #" + this.number + (this.number == Ticket.Limit ? " (last)" : "");
+    }
+}
+
+public class Geometry
+{
+    public static int Square(int x)
+    {
+        return x * x;
+    }
+
+    public static int Distance2(int x1, int y1, int x2, int y2)
+    {
+        return Geometry.Square(x2 - x1) + Geometry.Square(y2 - y1);
+    }
+}

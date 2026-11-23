@@ -78,22 +78,45 @@ protected:
 
   // Uninitialised fields are undefined in TypeScript, so every field gets the
   // value it would have in Java and C#.
-  std::string fieldDeclaration(FieldOp field, const std::string &init) override {
-    Type type = field.getType();
+  // Public is TypeScript's default and is left unwritten.
+  std::string modifiers(Operation *op, bool isStatic, bool isConst) {
+    std::string visibility = visibilityOf(op);
+    return (visibility == "public" ? "" : visibility + " ") + (isStatic ? "static " : "") +
+           (isConst ? "readonly " : "");
+  }
+
+  std::string memberVariable(Operation *op, StringRef symbol, Type type, const std::string &init,
+                             bool isStatic, bool isConst) {
+    // The constructor assigns a readonly field that has no initialiser, as
+    // Java requires of `final`.
+    if (isConst && !isStatic && init.empty())
+      return modifiers(op, isStatic, isConst) + nameOf(op, symbol) + ": " + typeName(type);
     bool mayBeNull = init.empty() || init == "null";
-    return std::string(field.getIsConst() ? "readonly " : "") +
-           nameOf(field, field.getSymName()) + ": " +
+    return modifiers(op, isStatic, isConst) + nameOf(op, symbol) + ": " +
            (mayBeNull ? nullableTypeName(type) : typeName(type)) + " = " +
            (init.empty() ? defaultValue(type) : init);
   }
 
+  std::string fieldDeclaration(FieldOp field, const std::string &init) override {
+    return memberVariable(field, field.getSymName(), field.getType(), init, false,
+                          field.getIsConst());
+  }
+
+  // Unlike Java and C#, TypeScript runs static initialisers when the class is
+  // defined, which is before any code that uses it.
+  std::string staticFieldDeclaration(GlobalOp global) override {
+    std::string init = global.getInit().empty() ? "" : globalInit(global);
+    return memberVariable(global, global.getSymName(), global.getType(), init, true,
+                          global.getIsConst());
+  }
+
   std::string constructorHeader(FuncOp ctor) override {
-    return "constructor(" + paramList(ctor, false) + ")";
+    return modifiers(ctor, false, false) + "constructor(" + paramList(ctor, false) + ")";
   }
 
   std::string methodHeader(FuncOp method) override {
-    return nameOf(method, method.getSymName()) + "(" + paramList(method, false) +
-           "): " + resultTypeName(method);
+    return modifiers(method, method.getIsStatic(), false) + nameOf(method, method.getSymName()) +
+           "(" + paramList(method, false) + "): " + resultTypeName(method);
   }
 
   void emitModule(ModuleOp module) override {
@@ -184,8 +207,9 @@ public:
     return instance;
   }
   OwningOpRef<ModuleOp> importSource(const std::string &source, const std::string &fileName,
-                                     MLIRContext &context, Diagnostics &diagnostics) const override {
-    return importTypeScript(source, fileName, context, diagnostics);
+                                     MLIRContext &context, Diagnostics &diagnostics,
+                                     const ImportOptions &options) const override {
+    return importTypeScript(source, fileName, context, diagnostics, options);
   }
   std::string emit(ModuleOp module, const EmitOptions &options) const override {
     return TypeScriptEmitter().emit(module, options);

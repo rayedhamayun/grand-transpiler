@@ -30,6 +30,12 @@ struct TargetProfile {
   bool separateFieldAndMethodNames = false;
 };
 
+struct ImportOptions {
+  // The class that holds the program, when the caller knows it (`--class`).
+  // Its static members become the module's functions and globals.
+  std::string programClass;
+};
+
 struct EmitOptions {
   // Name of the wrapping class for languages that need one.
   std::string className;
@@ -48,7 +54,8 @@ public:
   // Returns null after reporting errors to `diagnostics`.
   virtual mlir::OwningOpRef<mlir::ModuleOp>
   importSource(const std::string &source, const std::string &fileName,
-               mlir::MLIRContext &context, Diagnostics &diagnostics) const = 0;
+               mlir::MLIRContext &context, Diagnostics &diagnostics,
+               const ImportOptions &options) const = 0;
 
   virtual std::string emit(mlir::ModuleOp module, const EmitOptions &options) const = 0;
 };

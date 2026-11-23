@@ -72,9 +72,24 @@ void FuncOp::print(OpAsmPrinter &printer) {
       getArgAttrsAttrName(), getResAttrsAttrName());
 }
 
+// Access and static only mean something for members of a class.
+static LogicalResult verifyMember(Operation *op, std::optional<StringRef> access) {
+  if (!access)
+    return success();
+  if (*access != "private" && *access != "protected")
+    return op->emitOpError("access must be private or protected");
+  if (!isa<ClassOp>(op->getParentOp()))
+    return op->emitOpError("only class members have an access level");
+  return success();
+}
+
 LogicalResult FuncOp::verify() {
   if (getFunctionType().getNumResults() > 1)
     return emitOpError("may return at most one value");
+  if (failed(verifyMember(*this, getAccess())))
+    return failure();
+  if (getIsStatic() && (getCtor() || !isa<ClassOp>((*this)->getParentOp())))
+    return emitOpError("only a method of a class can be static");
   if (getCtor()) {
     if (!isa<ClassOp>((*this)->getParentOp()))
       return emitOpError("constructor must be inside a class");
@@ -118,6 +133,8 @@ static LogicalResult verifyCallTypes(Operation *op, FuncOp callee, ValueRange ar
 }
 
 LogicalResult FieldOp::verify() {
+  if (failed(verifyMember(*this, getAccess())))
+    return failure();
   if (getInit().empty())
     return success();
   return verifyResultRegion(*this, getInit(), getType(), "init");
@@ -129,7 +146,8 @@ LogicalResult ThisOp::verify() {
   while (owner && !isa<FuncOp, FieldOp, GlobalOp, ClassOp, ModuleOp>(owner))
     owner = owner->getParentOp();
   auto cls = owner ? dyn_cast_or_null<ClassOp>(owner->getParentOp()) : nullptr;
-  if (!cls || !isa<FuncOp, FieldOp>(owner))
+  auto func = dyn_cast_or_null<FuncOp>(owner);
+  if (!cls || !isa<FuncOp, FieldOp>(owner) || (func && func.getIsStatic()))
     return emitOpError("must be inside a method, constructor or field initialiser");
   if (cls.getInstanceType() != getType())
     return emitOpError("type must be the enclosing class ") << cls.getInstanceType();
@@ -183,6 +201,8 @@ LogicalResult NullLitOp::verify() {
 }
 
 LogicalResult GlobalOp::verify() {
+  if (failed(verifyMember(*this, getAccess())))
+    return failure();
   if (getInit().empty())
     return success();
   return verifyResultRegion(*this, getInit(), getType(), "init");

@@ -34,6 +34,8 @@ public:
 
   mlir::OwningOpRef<mlir::ModuleOp> run(const TSLanguage *language,
                                         const std::string &languageName);
+  // Names the class that holds the program, when the caller knows it.
+  void setProgramClass(const std::string &name) { programClassHint = name; }
 
 protected:
   struct ClassInfo;
@@ -55,8 +57,26 @@ protected:
     // Set for methods and constructors of a class with instances.
     ClassInfo *owner = nullptr;
     bool isCtor = false;
+    bool isStatic = false;
+    // Empty for public, else `private` or `protected`.
+    std::string visibility;
     enum class State { Pending, InProgress, Done } state = State::Pending;
     FuncOp op;
+  };
+
+  struct Global {
+    std::string name;
+    mlir::Type type;
+    TSNode initializer{};
+    bool isConst = false;
+    // The value is assigned in the entry function, in statement order.
+    bool deferred = false;
+    TSNode declaration{};
+    // Set for a static field of a class with objects.
+    ClassInfo *owner = nullptr;
+    std::string visibility;
+    enum class State { Pending, InProgress, Done } state = State::Pending;
+    GlobalOp op;
   };
 
   struct Field {
@@ -67,6 +87,7 @@ protected:
     TSNode initializer{};
     bool isConst = false;
     ClassInfo *owner = nullptr;
+    std::string visibility;
     enum class State { Pending, InProgress, Done } state = State::Pending;
     FieldOp op;
   };
@@ -77,6 +98,8 @@ protected:
     std::string name;
     TSNode declaration{};
     std::vector<std::unique_ptr<Field>> fields;
+    std::vector<std::unique_ptr<Global>> statics;
+    // Instance and static methods.
     std::map<std::string, std::vector<Function *>> methods;
     std::vector<Function *> constructors;
     // Constructors and methods in source order.
@@ -89,18 +112,12 @@ protected:
           return field.get();
       return nullptr;
     }
-  };
-
-  struct Global {
-    std::string name;
-    mlir::Type type;
-    TSNode initializer{};
-    bool isConst = false;
-    // The value is assigned in the entry function, in statement order.
-    bool deferred = false;
-    TSNode declaration{};
-    enum class State { Pending, InProgress, Done } state = State::Pending;
-    GlobalOp op;
+    Global *findStatic(const std::string &name) const {
+      for (const auto &global : statics)
+        if (global->name == name)
+          return global.get();
+      return nullptr;
+    }
   };
 
   // Subclass responsibilities.
@@ -164,8 +181,18 @@ protected:
   mlir::Type classType(const std::string &name);
   Field &addField(ClassInfo &cls, const std::string &name, TSNode declaration, mlir::Type type,
                   TSNode initializer, bool isConst);
+  Global &addStatic(ClassInfo &cls, const std::string &name, TSNode declaration, mlir::Type type,
+                    TSNode initializer, bool isConst);
   Function &addMethod(ClassInfo &cls, const std::string &name);
   Function &addConstructor(ClassInfo &cls);
+  // The class whose static members become the module's functions and globals:
+  // the one the caller named, else the only class, else the only one with an
+  // entry point, else the only public one, else the only one of static
+  // members. -1 when none is clear.
+  int chooseProgramClass(const std::vector<TSNode> &classes,
+                         const std::function<bool(TSNode)> &hasEntry,
+                         const std::function<bool(TSNode)> &isPublic,
+                         const std::function<bool(TSNode)> &isStaticOnly);
 
   // Expressions.
   mlir::Value expr(TSNode node);
@@ -182,6 +209,12 @@ protected:
   mlir::Value newObject(TSNode node, const std::string &className, std::vector<TSNode> arguments);
   mlir::Value thisValue(TSNode node);
   mlir::Value fieldRef(TSNode node, mlir::Value object, const std::string &name);
+  mlir::Value staticRef(TSNode node, ClassInfo &cls, const std::string &name);
+  // The class an expression such as `Counter` in `Counter.make()` names, if any.
+  ClassInfo *classNamed(TSNode node);
+  // Handles `Cls.f(args)`. False when `object` does not name a class.
+  bool tryClassCall(TSNode node, TSNode object, const std::string &method,
+                    std::vector<TSNode> arguments, mlir::Value &result);
   // Gives a bare null the class type `target`. True if `value` now has that type.
   bool coerce(mlir::Value &value, mlir::Type target);
   void print(mlir::Location location, mlir::Value value, bool newline);
@@ -199,8 +232,11 @@ protected:
   virtual mlir::Value importSpecialBinary(TSNode) { return nullptr; }
 
   std::string className;
+  std::string programClassHint;
   // The class whose method, constructor or field initialiser is being imported.
   ClassInfo *currentClass = nullptr;
+  // True inside a static method or static field initialiser, which have no `this`.
+  bool staticContext = false;
   mlir::OpBuilder builder;
   mlir::MLIRContext &context;
   std::string source;
@@ -223,6 +259,11 @@ private:
                             std::vector<mlir::Value> &values);
   mlir::Type returnTypeOf(TSNode node, Function &target);
   void reportUntypedNulls();
+  // Calls method `name` of `cls` on `receiver`, or statically when it is null.
+  // `bare` marks a call written without a receiver inside the class.
+  mlir::Value callMember(TSNode node, ClassInfo &cls, mlir::Value receiver,
+                         const std::string &name, std::vector<TSNode> arguments, bool bare);
+  mlir::StringAttr visibilityAttr(const std::string &visibility);
   mlir::Value newExpression(TSNode node);
   void statement(TSNode node);
   void statementBody(TSNode node);

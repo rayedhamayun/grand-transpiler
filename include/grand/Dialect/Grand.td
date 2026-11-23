@@ -115,8 +115,10 @@ def Grand_FuncOp : Grand_Op<"func", [
   let summary = "Function or method; `entry` marks the program entry point";
   let description = [{
     At module level this is a free function. Inside a `grand.class` it is an
-    instance method whose receiver is read with `grand.this`, or a constructor
-    when `ctor` is set.
+    instance method whose receiver is read with `grand.this`, a constructor
+    when `ctor` is set, or a static method when `is_static` is set.
+    `access` is `private` or `protected` for a class member; without it
+    the member is public.
   }];
   let arguments = (ins
     SymbolNameAttr:$sym_name,
@@ -125,7 +127,9 @@ def Grand_FuncOp : Grand_Op<"func", [
     OptionalAttr<DictArrayAttr>:$res_attrs,
     UnitAttr:$entry,
     OptionalAttr<StrAttr>:$source_name,
-    UnitAttr:$ctor);
+    UnitAttr:$ctor,
+    UnitAttr:$is_static,
+    OptionalAttr<StrAttr>:$access);
   let regions = (region MaxSizedRegion<1>:$body);
   let hasCustomAssemblyFormat = 1;
   let hasVerifier = 1;
@@ -141,9 +145,13 @@ def Grand_FuncOp : Grand_Op<"func", [
 }
 
 def Grand_GlobalOp : Grand_Op<"global", [IsolatedFromAbove, NoTerminator, Symbol]> {
-  let summary = "Module-level variable; the optional region computes its initial value";
+  let summary = "Module-level variable, or a static field inside a class";
+  let description = [{
+    The optional region computes the initial value. `access` is `private`
+    or `protected` for a static field.
+  }];
   let arguments = (ins SymbolNameAttr:$sym_name, TypeAttrOf<Grand_ValueType>:$type,
-                       UnitAttr:$is_const);
+                       UnitAttr:$is_const, OptionalAttr<StrAttr>:$access);
   let regions = (region MaxSizedRegion<1>:$init);
   let assemblyFormat = "(`const` $is_const^)? $sym_name `:` $type $init attr-dict";
   let hasVerifier = 1;
@@ -155,7 +163,7 @@ def Grand_GlobalOp : Grand_Op<"global", [IsolatedFromAbove, NoTerminator, Symbol
 
 def Grand_ClassOp : Grand_Op<"class", [
     IsolatedFromAbove, NoTerminator, SingleBlock, Symbol, SymbolTable]> {
-  let summary = "Class: fields, constructors and instance methods, in source order";
+  let summary = "Class: fields, static fields, constructors and methods, in source order";
   let arguments = (ins SymbolNameAttr:$sym_name);
   let regions = (region SizedRegion<1>:$members);
   let assemblyFormat = "$sym_name attr-dict-with-keyword $members";
@@ -174,7 +182,7 @@ def Grand_FieldOp : Grand_Op<"field", [
     the constructor body. Without one the field starts at its type's default.
   }];
   let arguments = (ins SymbolNameAttr:$sym_name, TypeAttrOf<Grand_ValueType>:$type,
-                       UnitAttr:$is_const);
+                       UnitAttr:$is_const, OptionalAttr<StrAttr>:$access);
   let regions = (region MaxSizedRegion<1>:$init);
   let assemblyFormat = "(`const` $is_const^)? $sym_name `:` $type $init attr-dict";
   let hasVerifier = 1;
@@ -227,8 +235,9 @@ def Grand_ReturnOp : Grand_Op<"return"> {
   let hasVerifier = 1;
 }
 
+// `@f` names a module function, `@Cls::@f` a static method of a class.
 def Grand_CallOp : Grand_Op<"call"> {
-  let arguments = (ins FlatSymbolRefAttr:$callee, Variadic<Grand_ValueType>:$args);
+  let arguments = (ins SymbolRefAttr:$callee, Variadic<Grand_ValueType>:$args);
   let results = (outs Optional<Grand_ValueType>:$result);
   let assemblyFormat = "$callee `(` $args `)` attr-dict `:` functional-type($args, $result)";
 }
@@ -256,8 +265,9 @@ def Grand_VarOp : Grand_Op<"var"> {
   let hasVerifier = 1;
 }
 
+// `@g` names a module global, `@Cls::@g` a static field of a class.
 def Grand_GlobalRefOp : Grand_Op<"global_ref", [Pure]> {
-  let arguments = (ins FlatSymbolRefAttr:$global);
+  let arguments = (ins SymbolRefAttr:$global);
   let results = (outs Grand_RefType:$ref);
   let assemblyFormat = "$global attr-dict `:` type($ref)";
 }

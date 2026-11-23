@@ -1,0 +1,71 @@
+export class Ticket {
+    private readonly number: number;
+    private holder: string = "";
+    private static issued: number = 0;
+    static readonly Limit: number = 3;
+
+    private constructor(holder: string) {
+        Ticket.issued++;
+        this.number = Ticket.issued;
+        this.holder = holder;
+    }
+
+    static Issue(holder: string): Ticket {
+        return Ticket.issued < Ticket.Limit ? new Ticket(holder) : null;
+    }
+
+    static Remaining(): number {
+        return Ticket.Limit - Ticket.issued;
+    }
+
+    Describe(): string {
+        return this.holder + " #" + this.number + (this.number === Ticket.Limit ? " (last)" : "");
+    }
+}
+
+export class Geometry {
+    static Square(x: number): number {
+        return x * x;
+    }
+
+    static Distance2(x1: number, y1: number, x2: number, y2: number): number {
+        return Geometry.Square(x2 - x1) + Geometry.Square(y2 - y1);
+    }
+}
+
+export class Prog {
+    private total: number = 0;
+    Count: number = 0;
+
+    constructor(start: number) {
+        this.total = start;
+    }
+
+    Add(amount: number): void {
+        this.total += amount;
+        this.Count++;
+    }
+
+    Total(): number {
+        return this.total;
+    }
+}
+
+export let Runs = 0;
+
+export function run(): void {
+    Runs++;
+    const a = Ticket.Issue("ann");
+    const b = Ticket.Issue("bob");
+    const c = Ticket.Issue("cy");
+    const d = Ticket.Issue("dee");
+    console.log(a.Describe());
+    console.log(b.Describe());
+    console.log(c.Describe());
+    console.log(d === null ? "sold out" : d.Describe());
+    console.log(Ticket.Remaining());
+    console.log(Geometry.Distance2(1, 2, 4, 6));
+    const p = new Prog(5);
+    p.Add(Geometry.Square(3));
+    console.log(p.Total() + " " + Runs + " " + p.Count);
+}

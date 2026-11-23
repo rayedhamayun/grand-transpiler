@@ -61,17 +61,24 @@ Each is reported as an error with a location.
 - Field initialisers, and fields without one, which start at `0`, `false`, `""`
   or `null`
 - `final` (Java), `readonly` (C# and TypeScript) fields
+- Static fields and static methods, used as `Cls.x` and `Cls.f()`
+- `private` and `protected` members and constructors
+- C# auto-properties (`{ get; set; }`, `{ get; }`), which become fields
 - `null` for object types, and `==`/`!=` on objects, which compare references.
   In TypeScript, `T | null` annotations, `x!`, and an object used as a condition
   (`while (node)`) are accepted
 
-A class becomes a class with objects if it has a constructor or instance
-members alongside other classes, or if it is instantiated anywhere. A lone class
-that is never instantiated keeps level 1's behaviour.
+One Java or C# class holds the program, and its static members become the
+module's functions and globals, as in level 1. It is the class named by
+`--class`, else the only class, else the only one with `main`/`Main`, else the
+only public one, else the only one with only static members. If the program
+class also has objects (a constructor, or a `new` of it), its instance members
+form a class as well. When the target's program class has that class's name, the
+two are printed as one class. Every other class keeps its static members.
 
 In Java and C#, a bare name inside a method may refer to a field or method of
-the class. Output always writes `this.` so the meaning is the same in every
-language.
+the class. Output always writes `this.` or the class name, so the meaning is the
+same in every language.
 
 ### Unhandled class features
 
@@ -82,14 +89,16 @@ These are reported as errors rather than translated:
 | Inheritance: `extends`, `implements`, C# base lists | inheritance is not supported yet |
 | Interfaces, abstract classes | not supported yet |
 | `virtual`, `abstract`, `override`, `new` and `sealed` methods (C#) | not supported yet |
-| Static members in a class that also has objects | static members of a class with objects are not supported yet |
+| Static constructors and initialiser blocks | not supported |
 | Constructor chaining: `this(...)`, `super(...)`, `: this(...)`, `: base(...)` | not supported yet |
 | Several constructors in one class when translating to TypeScript, which allows only one | the target language allows only one per class |
 | Nested, inner, anonymous and generic classes | not supported |
-| C# properties (`{ get; set; }`) | properties are not supported yet; use a field |
+| C# properties with `get`/`set` bodies, or expression-bodied | use a field or `{ get; set; }` |
 | C# `struct` and `record`, which are copied by value | not supported |
 | TypeScript parameter properties (`constructor(private x: number)`) | declare the field and assign it in the constructor |
 | TypeScript accessors, `async` and generator methods, overload signatures | not supported |
+| TypeScript `#private` members | use the `private` keyword |
+| `this` or an instance member inside a static method; a static method called on an object | as in the error |
 | TypeScript `undefined` | only `null` is supported |
 | Printing an object or converting it to a string | objects have no portable string form |
 | A `null` whose class cannot be inferred (`let x = null`, `null == null`) | needs an annotation |
@@ -107,7 +116,8 @@ names and visibility are a contract:
 - Classes with objects follow the program class. In Java they are
   package-private, since a file may hold one public class. In C# they are
   `public class`, and in TypeScript `export class`, emitted before the code that
-  uses them. Their members are public.
+  uses them. Members keep their `private` or `protected` access and are
+  otherwise public.
 
 Any rename forced by a reserved word or a TypeScript overload produces a warning
 naming the old and new names. So do renames forced by class rules: a class named
@@ -126,6 +136,9 @@ method that share a name (Java allows this, C# and TypeScript do not).
 | Uninitialised TypeScript field | `undefined` in the source; translated as the type's default |
 | Dereferencing `null` | Throws in every language, with a different exception and message |
 | TypeScript null checking | Output is not checked with `strictNullChecks`; fields that start as `null` are typed `T \| null`, other object types are plain `T` |
+| Java `protected` and package access | Both let other classes in the file use a member, so they translate as public |
+| C# property accessors | `{ get; private set; }` becomes a public field; only the compiler enforced the private setter |
+| Static initialisation order | TypeScript runs static initialisers when the class is defined; Java and C# run them before first use. Only visible if an initialiser has side effects |
 | Comments | Dropped |
 
 C# prints booleans as `True`/`False`. That text is preserved: translated code

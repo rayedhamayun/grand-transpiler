@@ -32,46 +32,65 @@ protected:
         topLevel.push_back(child); // A compact source file has members at the top level.
     }
 
-    // Classes with objects become grand classes. A class of only static
-    // members becomes the module's globals and functions.
-    std::vector<TSNode> staticClasses;
-    for (TSNode cls : classes) {
-      if (hasInstances(root, cls, classes.size()))
-        addClass(text(field(cls, "name")), cls);
-      else
-        staticClasses.push_back(cls);
-    }
-    if (staticClasses.size() > 1)
-      fail(staticClasses[1], "only one class of static members is supported; the others "
-                             "need a constructor or instance members");
+    // One class may hold the program: its static members become the module's
+    // functions and globals, as in level 1. Every other class, and the
+    // program class too if it has objects, becomes a grand class.
+    int program = chooseProgramClass(
+        classes, [&](TSNode cls) { return hasMethodNamed(cls, "main"); },
+        [&](TSNode cls) { return hasModifier(cls, "public"); },
+        [&](TSNode cls) { return isStaticOnly(cls); });
+    bool programHasObjects = program >= 0 && hasObjects(root, classes[program]);
+    for (size_t i = 0; i < classes.size(); ++i)
+      if (static_cast<int>(i) != program || programHasObjects)
+        addClass(text(field(classes[i], "name")), classes[i]);
 
     for (TSNode child : topLevel)
       member(child);
-    if (!staticClasses.empty()) {
-      className = text(field(staticClasses[0], "name"));
-      for (TSNode child : namedChildren(field(staticClasses[0], "body")))
-        member(child);
+    if (program >= 0) {
+      className = text(field(classes[program], "name"));
+      // Without objects, level 1 reads every member as a global.
+      for (TSNode child : namedChildren(field(classes[program], "body")))
+        if (!programHasObjects || isStatic(child))
+          member(child);
     }
-    for (TSNode cls : classes)
-      if (ClassInfo *info = findClass(text(field(cls, "name"))))
-        instanceClass(*info, cls);
+    for (size_t i = 0; i < classes.size(); ++i)
+      if (ClassInfo *info = findClass(text(field(classes[i], "name"))))
+        instanceClass(*info, classes[i], /*skipStatic=*/static_cast<int>(i) == program);
   }
 
-  // A lone class that is never instantiated keeps level 1's reading, where
-  // members act as globals even without `static`.
-  bool hasInstances(TSNode root, TSNode cls, size_t classCount) {
-    for (TSNode child : namedChildren(field(cls, "body"))) {
-      std::string k = kind(child);
-      if (k == "constructor_declaration")
+  bool isStatic(TSNode member) {
+    std::string k = kind(member);
+    return (k == "field_declaration" || k == "method_declaration") && hasModifier(member, "static");
+  }
+
+  bool hasMethodNamed(TSNode cls, const std::string &name) {
+    for (TSNode child : namedChildren(field(cls, "body")))
+      if (kind(child) == "method_declaration" && text(field(child, "name")) == name)
         return true;
-      if ((k == "field_declaration" || k == "method_declaration") && classCount > 1 &&
-          !hasModifier(child, "static"))
+    return false;
+  }
+
+  bool isStaticOnly(TSNode cls) {
+    for (TSNode child : namedChildren(field(cls, "body")))
+      if (!isStatic(child))
+        return false;
+    return true;
+  }
+
+  bool hasObjects(TSNode root, TSNode cls) {
+    for (TSNode child : namedChildren(field(cls, "body")))
+      if (kind(child) == "constructor_declaration")
         return true;
-    }
     return isInstantiated(root, text(field(cls, "name")));
   }
 
-  void instanceClass(ClassInfo &cls, TSNode node) {
+  // Java's package access lets other classes in the file use a member, so only
+  // `private` is kept.
+  std::string visibility(TSNode member) {
+    return hasModifier(member, "private") ? "private" : "";
+  }
+
+  void instanceClass(ClassInfo &cls, TSNode node, bool skipStatic) {
     if (!ts_node_is_null(field(node, "superclass")) || !ts_node_is_null(field(node, "interfaces")))
       fail(node, "inheritance is not supported yet");
     if (!ts_node_is_null(field(node, "type_parameters")))
@@ -81,8 +100,8 @@ protected:
 
     for (TSNode child : namedChildren(field(node, "body"))) {
       std::string k = kind(child);
-      if ((k == "field_declaration" || k == "method_declaration") && hasModifier(child, "static"))
-        fail(child, "static members of a class with objects are not supported yet");
+      if (skipStatic && isStatic(child))
+        continue;
       if (k == "field_declaration") {
         instanceField(cls, child);
       } else if (k == "method_declaration") {
@@ -94,6 +113,8 @@ protected:
         method.body = body;
         method.returnKnown = true;
         method.returnType = parseReturnType(field(child, "type"));
+        method.isStatic = isStatic(child);
+        method.visibility = visibility(child);
         parameters(field(child, "parameters"), method);
       } else if (k == "constructor_declaration") {
         TSNode body = field(child, "body");
@@ -104,10 +125,13 @@ protected:
         Function &ctor = addConstructor(cls);
         ctor.declaration = child;
         ctor.body = body;
+        ctor.visibility = visibility(child);
         parameters(field(child, "parameters"), ctor);
       } else if (k == "class_declaration" || k == "interface_declaration" ||
                  k == "enum_declaration" || k == "record_declaration") {
         fail(child, "nested classes are not supported yet");
+      } else if (k == "static_initializer" || k == "block") {
+        fail(child, "initialiser blocks are not supported");
       } else {
         unsupported(child);
       }
@@ -123,8 +147,12 @@ protected:
     for (TSNode declarator : fieldAll(node, "declarator")) {
       if (!ts_node_is_null(field(declarator, "dimensions")))
         unsupported(declarator);
-      addField(cls, text(field(declarator, "name")), declarator, type,
-               field(declarator, "value"), isConst);
+      std::string name = text(field(declarator, "name"));
+      TSNode value = field(declarator, "value");
+      if (isStatic(node))
+        addStatic(cls, name, declarator, type, value, isConst).visibility = visibility(node);
+      else
+        addField(cls, name, declarator, type, value, isConst).visibility = visibility(node);
     }
   }
 
@@ -249,6 +277,9 @@ protected:
     std::string object = text(objectNode);
     if (isSelf(object))
       return callFunction(node, method, args);
+    Value result;
+    if (tryClassCall(node, objectNode, method, args, result))
+      return result;
 
     if (object == "System.out" || object == "IO") {
       if (method != "println" && method != "print")
@@ -294,7 +325,9 @@ protected:
 } // namespace
 
 OwningOpRef<ModuleOp> grand::importJava(const std::string &source, const std::string &fileName,
-                                        MLIRContext &context, Diagnostics &diagnostics) {
+                                        MLIRContext &context, Diagnostics &diagnostics,
+                                const ImportOptions &options) {
   JavaImporter importer(source, fileName, context, diagnostics);
+  importer.setProgramClass(options.programClass);
   return importer.run(tree_sitter_java(), "java");
 }

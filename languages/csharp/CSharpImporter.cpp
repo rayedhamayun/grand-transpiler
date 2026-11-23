@@ -42,26 +42,27 @@ protected:
         unsupported(child);
       }
     }
-    // Classes with objects become grand classes. A class of only static
-    // members becomes the module's globals and functions.
-    std::vector<TSNode> staticClasses;
-    for (TSNode cls : classes) {
-      if (hasInstances(root, cls, classes.size()))
-        addClass(text(field(cls, "name")), cls);
-      else
-        staticClasses.push_back(cls);
+    // One class may hold the program: its static members become the module's
+    // functions and globals, as in level 1. Every other class, and the
+    // program class too if it has objects, becomes a grand class.
+    int program = chooseProgramClass(
+        classes, [&](TSNode cls) { return hasMethodNamed(cls, "Main"); },
+        [&](TSNode cls) { return hasModifier(cls, "public"); },
+        [&](TSNode cls) { return isStaticOnly(cls); });
+    bool programHasObjects = program >= 0 && hasObjects(root, classes[program]);
+    for (size_t i = 0; i < classes.size(); ++i)
+      if (static_cast<int>(i) != program || programHasObjects)
+        addClass(text(field(classes[i], "name")), classes[i]);
+    if (program >= 0) {
+      className = text(field(classes[program], "name"));
+      // Without objects, level 1 reads every member as a global.
+      for (TSNode member : namedChildren(field(classes[program], "body")))
+        if (!programHasObjects || isStatic(member))
+          classMember(member);
     }
-    if (staticClasses.size() > 1)
-      fail(staticClasses[1], "only one class of static members is supported; the others "
-                             "need a constructor or instance members");
-    if (!staticClasses.empty()) {
-      className = text(field(staticClasses[0], "name"));
-      for (TSNode member : namedChildren(field(staticClasses[0], "body")))
-        classMember(member);
-    }
-    for (TSNode cls : classes)
-      if (ClassInfo *info = findClass(text(field(cls, "name"))))
-        instanceClass(*info, cls);
+    for (size_t i = 0; i < classes.size(); ++i)
+      if (ClassInfo *info = findClass(text(field(classes[i], "name"))))
+        instanceClass(*info, classes[i], /*skipStatic=*/static_cast<int>(i) == program);
     if (statements.empty())
       return;
 
@@ -136,23 +137,83 @@ protected:
     return hasModifier(node, modifier, source);
   }
 
-  // A lone class that is never instantiated keeps level 1's reading, where
-  // members act as globals even without `static`.
-  bool hasInstances(TSNode root, TSNode cls, size_t classCount) {
+  // `const` members are static too.
+  bool isStatic(TSNode member) {
+    return hasModifier(member, "static") || hasModifier(member, "const");
+  }
+
+  bool hasMethodNamed(TSNode cls, const std::string &name) {
+    for (TSNode child : namedChildren(field(cls, "body")))
+      if (kind(child) == "method_declaration" && text(field(child, "name")) == name)
+        return true;
+    return false;
+  }
+
+  bool isStaticOnly(TSNode cls) {
+    if (hasModifier(cls, "static"))
+      return true;
+    for (TSNode child : namedChildren(field(cls, "body")))
+      if (!isStatic(child))
+        return false;
+    return true;
+  }
+
+  bool hasObjects(TSNode root, TSNode cls) {
     if (hasModifier(cls, "static"))
       return false;
-    for (TSNode child : namedChildren(field(cls, "body"))) {
-      std::string k = kind(child);
-      if (k == "constructor_declaration" && !hasModifier(child, "static"))
+    for (TSNode child : namedChildren(field(cls, "body")))
+      if (kind(child) == "constructor_declaration" && !isStatic(child))
         return true;
-      if ((k == "field_declaration" || k == "method_declaration") && classCount > 1 &&
-          !hasModifier(child, "static") && !hasModifier(child, "const"))
-        return true;
-    }
     return isInstantiated(root, text(field(cls, "name")));
   }
 
-  void instanceClass(ClassInfo &cls, TSNode node) {
+  // C# members are private unless marked otherwise. `internal` and `protected
+  // internal` reach other classes in the program, so they count as public.
+  std::string visibility(TSNode member) {
+    if (hasModifier(member, "public") || hasModifier(member, "internal"))
+      return "";
+    if (hasModifier(member, "protected") && !hasModifier(member, "private"))
+      return "protected";
+    return "private";
+  }
+
+  // `{ get; set; }` and `{ get; }` store a value like a field. Properties with
+  // bodies run code on every access, which has no translation yet.
+  bool isAutoProperty(TSNode node, bool &readOnly) {
+    TSNode accessors = field(node, "accessors");
+    if (ts_node_is_null(accessors))
+      return false;
+    readOnly = true;
+    for (TSNode accessor : namedChildren(accessors)) {
+      if (kind(accessor) != "accessor_declaration" || !ts_node_is_null(field(accessor, "body")))
+        return false;
+      for (TSNode child : namedChildren(accessor))
+        if (kind(child) != "modifier")
+          return false;
+      if (text(accessor).find("set") != std::string::npos)
+        readOnly = false;
+    }
+    return true;
+  }
+
+  void property(TSNode member, ClassInfo *cls) {
+    bool readOnly = false;
+    if (!isAutoProperty(member, readOnly))
+      fail(member, "properties with bodies are not supported; use a field or { get; set; }");
+    Type type = parseType(field(member, "type"));
+    if (!type)
+      fail(member, "properties need a type");
+    std::string name = text(field(member, "name"));
+    TSNode value = field(member, "value");
+    if (!cls)
+      addGlobal(name, member, type, value, readOnly, false);
+    else if (isStatic(member))
+      addStatic(*cls, name, member, type, value, readOnly).visibility = visibility(member);
+    else
+      addField(*cls, name, member, type, value, readOnly).visibility = visibility(member);
+  }
+
+  void instanceClass(ClassInfo &cls, TSNode node, bool skipStatic) {
     for (TSNode child : namedChildren(node)) {
       if (kind(child) == "base_list")
         fail(child, "inheritance is not supported yet");
@@ -164,17 +225,23 @@ protected:
 
     for (TSNode member : namedChildren(field(node, "body"))) {
       std::string k = kind(member);
-      if (hasModifier(member, "static") || hasModifier(member, "const"))
-        fail(member, "static members of a class with objects are not supported yet");
+      if (skipStatic && isStatic(member))
+        continue;
       if (k == "field_declaration") {
         TSNode declaration = namedChildren(member).back();
         Type type = parseType(field(declaration, "type"));
         if (!type)
           fail(declaration, "'var' is not allowed for member variables");
-        bool isConst = hasModifier(member, "readonly");
-        for (TSNode declarator : declarators(declaration))
-          addField(cls, text(field(declarator, "name")), declarator, type,
-                   initializerOf(declarator), isConst);
+        bool isConst = hasModifier(member, "readonly") || hasModifier(member, "const");
+        for (TSNode declarator : declarators(declaration)) {
+          std::string name = text(field(declarator, "name"));
+          if (isStatic(member))
+            addStatic(cls, name, declarator, type, initializerOf(declarator), isConst)
+                .visibility = visibility(member);
+          else
+            addField(cls, name, declarator, type, initializerOf(declarator), isConst)
+                .visibility = visibility(member);
+        }
       } else if (k == "method_declaration") {
         for (const char *modifier : {"virtual", "abstract", "override", "new", "sealed"})
           if (hasModifier(member, modifier))
@@ -192,8 +259,12 @@ protected:
         method.body = body;
         method.returnKnown = true;
         method.returnType = text(returns) == "void" ? Type() : parseType(returns);
+        method.isStatic = isStatic(member);
+        method.visibility = visibility(member);
         parameters(field(member, "parameters"), method, false);
       } else if (k == "constructor_declaration") {
+        if (isStatic(member))
+          fail(member, "static constructors are not supported");
         for (TSNode child : namedChildren(member))
           if (kind(child) == "constructor_initializer")
             fail(child, "constructor chaining with : this(...) or : base(...) is not "
@@ -204,9 +275,10 @@ protected:
         Function &ctor = addConstructor(cls);
         ctor.declaration = member;
         ctor.body = body;
+        ctor.visibility = visibility(member);
         parameters(field(member, "parameters"), ctor, false);
       } else if (k == "property_declaration") {
-        fail(member, "properties are not supported yet; use a field");
+        property(member, &cls);
       } else if (k == "class_declaration" || k == "struct_declaration" ||
                  k == "interface_declaration") {
         fail(member, "nested classes are not supported yet");
@@ -263,6 +335,8 @@ protected:
           fail(declarator, "an uninitialised string member is null, which is not supported");
         addGlobal(text(field(declarator, "name")), declarator, type, initializer, isConst, false);
       }
+    } else if (k == "property_declaration") {
+      property(node, nullptr);
     } else {
       unsupported(node);
     }
@@ -363,6 +437,9 @@ protected:
     std::string method = text(field(function, "name"));
     if (isSelf(object))
       return callFunction(node, method, args);
+    Value result;
+    if (tryClassCall(node, objectNode, method, args, result))
+      return result;
 
     if (object == "Console" || object == "System.Console") {
       if (method != "WriteLine" && method != "Write")
@@ -432,7 +509,9 @@ protected:
 } // namespace
 
 OwningOpRef<ModuleOp> grand::importCSharp(const std::string &source, const std::string &fileName,
-                                          MLIRContext &context, Diagnostics &diagnostics) {
+                                          MLIRContext &context, Diagnostics &diagnostics,
+                                const ImportOptions &options) {
   CSharpImporter importer(source, fileName, context, diagnostics);
+  importer.setProgramClass(options.programClass);
   return importer.run(tree_sitter_c_sharp(), "csharp");
 }

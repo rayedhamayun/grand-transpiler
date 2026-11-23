@@ -166,6 +166,15 @@ protected:
     return false;
   }
 
+  // `private` and `protected` are checked only by the compiler, as Java and C#
+  // check theirs, so they carry over unchanged.
+  std::string visibility(TSNode member) {
+    for (TSNode child : namedChildren(member))
+      if (kind(child) == "accessibility_modifier" && text(child) != "public")
+        return text(child);
+    return "";
+  }
+
   void classMembers(ClassInfo &cls, TSNode node) {
     for (TSNode child : namedChildren(node)) {
       if (kind(child) == "class_heritage")
@@ -175,10 +184,11 @@ protected:
     }
     for (TSNode member : namedChildren(field(node, "body"))) {
       std::string k = kind(member);
-      if (hasKeyword(member, "static"))
-        fail(member, "static members of a class with objects are not supported yet");
+      bool isStatic = hasKeyword(member, "static");
       if (k == "public_field_definition") {
         TSNode name = field(member, "name");
+        if (kind(name) == "private_property_identifier")
+          fail(name, "#private fields are not supported; use the private keyword");
         if (kind(name) != "property_identifier")
           unsupported(name);
         if (hasKeyword(member, "declare") || hasKeyword(member, "?") ||
@@ -189,18 +199,26 @@ protected:
         if (ts_node_is_null(typeNode) && ts_node_is_null(value))
           fail(member, "fields need a type annotation or an initialiser");
         Type type = ts_node_is_null(typeNode) ? Type() : parseType(typeNode);
-        addField(cls, text(name), member, type, value, hasKeyword(member, "readonly"));
+        bool readOnly = hasKeyword(member, "readonly");
+        if (isStatic)
+          addStatic(cls, text(name), member, type, value, readOnly).visibility = visibility(member);
+        else
+          addField(cls, text(name), member, type, value, readOnly).visibility = visibility(member);
       } else if (k == "method_definition") {
         for (const char *keyword : {"get", "set", "async", "*"})
           if (hasKeyword(member, keyword))
             fail(member, "accessors, async and generator methods are not supported");
         TSNode name = field(member, "name");
+        if (kind(name) == "private_property_identifier")
+          fail(name, "#private methods are not supported; use the private keyword");
         if (kind(name) != "property_identifier")
           unsupported(name);
         bool isCtor = text(name) == "constructor";
         if (isCtor && !cls.constructors.empty())
           fail(member, "a class can have only one constructor");
         Function &method = isCtor ? addConstructor(cls) : addMethod(cls, text(name));
+        method.isStatic = isStatic && !isCtor;
+        method.visibility = visibility(member);
         method.declaration = member;
         method.body = field(member, "body");
         parameters(field(member, "parameters"), method);
@@ -305,6 +323,9 @@ protected:
     }
     if (object == "Math" && method == "trunc" && args.size() == 1)
       return truncate(node, args[0]);
+    Value result;
+    if (tryClassCall(node, objectNode, method, args, result))
+      return result;
     Value receiver = requiredExpr(objectNode);
     if (isa<ClassType>(receiver.getType()))
       return methodCall(node, receiver, method, args);
@@ -356,7 +377,9 @@ protected:
 
 OwningOpRef<ModuleOp> grand::importTypeScript(const std::string &source,
                                               const std::string &fileName, MLIRContext &context,
-                                              Diagnostics &diagnostics) {
+                                              Diagnostics &diagnostics,
+                                const ImportOptions &options) {
   TypeScriptImporter importer(source, fileName, context, diagnostics);
+  importer.setProgramClass(options.programClass);
   return importer.run(tree_sitter_typescript(), "typescript");
 }

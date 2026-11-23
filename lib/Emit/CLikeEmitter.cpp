@@ -151,10 +151,39 @@ std::string CLikeEmitter::resultTypeName(FuncOp func) {
 void CLikeEmitter::emitClass(ClassOp cls) {
   openBlock(classHeader(classNameOf(cls.getInstanceType())));
   bool first = true;
+  emitClassMembers(cls, first);
+  closeBlock();
+}
+
+ClassOp CLikeEmitter::mergedClass(ModuleOp module) {
+  for (ClassOp cls : module.getOps<ClassOp>())
+    if (classNameOf(cls.getInstanceType()) == className)
+      return cls;
+  return nullptr;
+}
+
+std::string CLikeEmitter::visibilityOf(Operation *op) {
+  if (auto visibility = op->getAttrOfType<StringAttr>("access"))
+    return visibility.str();
+  return "public";
+}
+
+std::string CLikeEmitter::symbolText(SymbolRefAttr symbol) {
+  if (symbol.getNestedReferences().empty())
+    return symbolNames.lookup(symbol.getRootReference());
+  Type cls = ClassType::get(symbol.getContext(), symbol.getRootReference());
+  return classNameOf(cls) + "." + memberName(cls, symbol.getLeafReference());
+}
+
+void CLikeEmitter::emitClassMembers(ClassOp cls, bool &first) {
   for (FieldOp field : cls.getOps<FieldOp>()) {
     first = false;
     std::string init = field.getInit().empty() ? "" : text(regionValue(field.getInit()));
     line(fieldDeclaration(field, init) + ";");
+  }
+  for (GlobalOp global : cls.getOps<GlobalOp>()) {
+    first = false;
+    line(staticFieldDeclaration(global) + ";");
   }
   for (FuncOp func : cls.getOps<FuncOp>()) {
     if (!first)
@@ -164,7 +193,6 @@ void CLikeEmitter::emitClass(ClassOp cls) {
     emitStatements(func.getBody());
     closeBlock();
   }
-  closeBlock();
 }
 
 bool CLikeEmitter::isReassigned(VarOp var) {
@@ -355,7 +383,7 @@ std::string CLikeEmitter::refName(Value ref) {
     return text(field.getObject(), kPrecPostfix) + "." +
            memberName(field.getObject().getType(), field.getField());
   auto global = ref.getDefiningOp<GlobalRefOp>();
-  return symbolNames.lookup(global.getGlobal());
+  return symbolText(global.getGlobal());
 }
 
 Expr CLikeEmitter::boolToString(ToStringOp op) {
@@ -470,7 +498,8 @@ Expr CLikeEmitter::expressionOp(Operation *op) {
                 kPrecTernary};
       })
       .Case<CallOp>([&](CallOp call) -> Expr {
-        return {symbolNames.lookup(call.getCallee()) + "(" + argumentList(call.getArgs()) + ")"};
+        return {symbolText(call.getCallee()) + "(" + argumentList(call.getArgs()) + ")",
+                kPrecPostfix};
       })
       .Case<ThisOp>([&](ThisOp) -> Expr { return {"this"}; })
       .Case<NullLitOp>([&](NullLitOp) -> Expr { return {"null"}; })
