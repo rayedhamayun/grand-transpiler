@@ -72,8 +72,37 @@ def Grand_NullType : Grand_Type<"Null", "null"> {
   let summary = "Type of a null literal whose class is not yet known";
 }
 
+// TypeScript's `any` and C#'s `dynamic`. A language without it has the value's
+// real type inferred from its uses; see lib/Lowerings/InferDynamicTypes.cpp.
+def Grand_AnyType : Grand_Type<"Any", "any"> {
+  let summary = "Value whose type is only known at run time";
+}
+
+// A value of one of several known types. An alternative may be null, the type
+// of the null literal: union<[null, int]> is an int that may be absent, and
+// union<[null]> a value that is always null. No language prints unions: they
+// only exist between inferring dynamic types and building a tagged class.
+def Grand_UnionType : Grand_Type<"Union", "union"> {
+  let summary = "Value of one of several known types";
+  let parameters = (ins ArrayRefParameter<"::mlir::Type">:$alternatives);
+  let assemblyFormat = "`<` `[` $alternatives `]` `>`";
+  let genVerifyDecl = 1;
+  let skipDefaultBuilders = 1;
+  let builders = [
+    // Alternatives are sorted and deduplicated, so equal unions are one type.
+    TypeBuilder<(ins "::llvm::ArrayRef<::mlir::Type>":$alternatives), [{
+      return $_get($_ctxt, ::grand::canonicalUnionAlternatives(alternatives));
+    }]>
+  ];
+  let extraClassDeclaration = [{
+    bool contains(::mlir::Type type) const {
+      return ::llvm::is_contained(getAlternatives(), type);
+    }
+  }];
+}
+
 def Grand_ValueType : AnyTypeOf<[Grand_IntType, Grand_BoolType, Grand_StringType,
-                                 Grand_ClassType]>;
+                                 Grand_ClassType, Grand_AnyType, Grand_UnionType]>;
 
 //===----------------------------------------------------------------------===//
 // Op helpers
@@ -285,15 +314,19 @@ def Grand_SuperCallOp : Grand_Op<"super_call"> {
   let hasVerifier = 1;
 }
 
+// A null of type any is a dynamic value that holds null.
 def Grand_NullLitOp : Grand_Op<"null", [Pure]> {
-  let results = (outs AnyTypeOf<[Grand_ClassType, Grand_NullType]>:$result);
+  let results = (outs AnyTypeOf<[Grand_ClassType, Grand_NullType, Grand_AnyType,
+                                 Grand_UnionType]>:$result);
   let assemblyFormat = "attr-dict `:` type($result)";
   let hasVerifier = 1;
 }
 
 def Grand_ReturnOp : Grand_Op<"return"> {
   let arguments = (ins Optional<Grand_ValueType>:$value);
-  let assemblyFormat = "($value^ `:` type($value))? attr-dict";
+  // The value is in parentheses: a bare `grand.return` may be followed by
+  // unreachable code, whose first token would otherwise read as its operand.
+  let assemblyFormat = "(`(` $value^ `:` type($value) `)`)? attr-dict";
   let hasVerifier = 1;
 }
 
@@ -351,6 +384,10 @@ def Grand_StoreOp : Grand_Op<"store", [AllTypesMatch<["value", "result"]>]> {
 
 def Grand_CompoundAssignOp : Grand_Op<"compound_assign"> {
   let summary = "`x op= v`; kind is the name of an arithmetic or bitwise op, or concat";
+  let description = [{
+    On a dynamic variable, kind is add, sub, mul, div or rem, and add
+    concatenates when either side is a string, as dyn_binary does.
+  }];
   let arguments = (ins StrAttr:$kind, Grand_RefType:$ref, Grand_ValueType:$value);
   let results = (outs Grand_ValueType:$result);
   let assemblyFormat = "$kind $ref `,` $value attr-dict `:` type($ref) `,` type($value) `->` type($result)";
@@ -359,8 +396,9 @@ def Grand_CompoundAssignOp : Grand_Op<"compound_assign"> {
 
 def Grand_IncDecOp : Grand_Op<"incdec"> {
   let summary = "`++`/`--`; delta is +1 or -1, `prefix` selects the result value";
+  let description = [{ On a dynamic variable, the variable must hold an integer. }];
   let arguments = (ins Grand_RefType:$ref, SI32Attr:$delta, UnitAttr:$prefix);
-  let results = (outs Grand_IntType:$result);
+  let results = (outs AnyTypeOf<[Grand_IntType, Grand_AnyType]>:$result);
   let assemblyFormat = "$ref $delta (`prefix` $prefix^)? attr-dict `:` type($ref) `->` type($result)";
   let hasVerifier = 1;
 }
@@ -524,5 +562,104 @@ def Grand_ToStringOp : Grand_Op<"to_string", [Pure]> {
 def Grand_PrintOp : Grand_Op<"print"> {
   let summary = "Write a string to stdout, optionally followed by a newline";
   let arguments = (ins Optional<Grand_StringType>:$value, UnitAttr:$newline);
-  let assemblyFormat = "($value^)? (`newline` $newline^)? attr-dict";
+  // Parenthesised for the same reason as grand.return's value.
+  let assemblyFormat = "(`(` $value^ `)`)? (`newline` $newline^)? attr-dict";
+}
+
+//===----------------------------------------------------------------------===//
+// Dynamic values
+//===----------------------------------------------------------------------===//
+
+// Values of type any are only made by to_dynamic and a null of type any, and
+// only used through the ops below, to_string and the ops that move values
+// (var, load, store, calls, return, region_result).
+
+def Grand_ToDynamicOp : Grand_Op<"to_dynamic", [Pure]> {
+  let summary = "View a value of a known type as a dynamic value";
+  let arguments = (ins Grand_ValueType:$value);
+  let results = (outs Grand_AnyType:$result);
+  let assemblyFormat = "$value attr-dict `:` type($value)";
+  let hasVerifier = 1;
+}
+
+def Grand_FromDynamicOp : Grand_Op<"from_dynamic"> {
+  let summary = "Checked conversion of a dynamic value; throws unless it has that type";
+  let arguments = (ins Grand_AnyType:$value);
+  let results = (outs Grand_ValueType:$result);
+  let assemblyFormat = "$value attr-dict `:` type($result)";
+  let hasVerifier = 1;
+}
+
+def Grand_DynBinaryOp : Grand_Op<"dyn_binary"> {
+  let summary = "Binary operator chosen by the operands' run-time types";
+  let description = [{
+    `kind` is add, sub, mul, div, rem, lt, le, gt, ge, eq or ne. add
+    concatenates when either side is a string. Comparisons produce bool, the
+    others a dynamic value. div truncates, as grand.div does.
+  }];
+  let arguments = (ins StrAttr:$kind, Grand_AnyType:$lhs, Grand_AnyType:$rhs);
+  let results = (outs AnyTypeOf<[Grand_AnyType, Grand_BoolType]>:$result);
+  let assemblyFormat = "$kind $lhs `,` $rhs attr-dict `:` type($result)";
+  let hasVerifier = 1;
+}
+
+def Grand_DynNegOp : Grand_Op<"dyn_neg"> {
+  let summary = "Negate a dynamic value that holds an integer";
+  let arguments = (ins Grand_AnyType:$value);
+  let results = (outs Grand_AnyType:$result);
+  let assemblyFormat = "$value attr-dict";
+}
+
+def Grand_DynTruthyOp : Grand_Op<"dyn_truthy", [Pure]> {
+  let summary = "TypeScript truthiness: false for 0, \"\", false and null";
+  let arguments = (ins Grand_AnyType:$value);
+  let results = (outs Grand_BoolType:$result);
+  let assemblyFormat = "$value attr-dict";
+}
+
+def Grand_DynFieldRefOp : Grand_Op<"dyn_field_ref"> {
+  let summary = "Location of a field, looked up by name on a dynamic value";
+  let arguments = (ins Grand_AnyType:$object, StrAttr:$field);
+  let results = (outs Grand_RefType:$ref);
+  let assemblyFormat = "$object `,` $field attr-dict `:` type($ref)";
+  let hasVerifier = 1;
+}
+
+def Grand_DynCallOp : Grand_Op<"dyn_call"> {
+  let summary = "Call a method, looked up by name on a dynamic value";
+  let description = [{
+    The result is unused when the method returns nothing.
+  }];
+  let arguments = (ins Grand_AnyType:$receiver, StrAttr:$method,
+                       Variadic<Grand_AnyType>:$args);
+  let results = (outs Grand_AnyType:$result);
+  let assemblyFormat = "$receiver `,` $method `(` $args `)` attr-dict `:` type($args)";
+}
+
+//===----------------------------------------------------------------------===//
+// Unions
+//===----------------------------------------------------------------------===//
+
+def Grand_UnionWrapOp : Grand_Op<"union_wrap", [Pure]> {
+  let summary = "View a value as a union that has its type as an alternative";
+  let arguments = (ins Grand_ValueType:$value);
+  let results = (outs Grand_UnionType:$result);
+  let assemblyFormat = "$value attr-dict `:` type($value) `->` type($result)";
+  let hasVerifier = 1;
+}
+
+def Grand_UnionIsOp : Grand_Op<"union_is", [Pure]> {
+  let summary = "True if the union holds a value of type `alternative`";
+  let arguments = (ins Grand_UnionType:$value, TypeAttr:$alternative);
+  let results = (outs Grand_BoolType:$result);
+  let assemblyFormat = "$value `,` $alternative attr-dict `:` type($value)";
+  let hasVerifier = 1;
+}
+
+def Grand_UnionGetOp : Grand_Op<"union_get"> {
+  let summary = "The value a union holds; throws unless it has the result type";
+  let arguments = (ins Grand_UnionType:$value);
+  let results = (outs Grand_ValueType:$result);
+  let assemblyFormat = "$value attr-dict `:` type($value) `->` type($result)";
+  let hasVerifier = 1;
 }

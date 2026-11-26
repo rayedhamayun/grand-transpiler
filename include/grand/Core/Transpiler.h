@@ -20,10 +20,13 @@ inline constexpr char kEmitNameAttr[] = "grand.emit_name";
 inline constexpr char kOverridesAttr[] = "grand.overrides";
 inline constexpr char kOverriddenAttr[] = "grand.overridden";
 
+struct PlanTrace;
+
 void registerGrandDialect(mlir::MLIRContext &context);
 
-// Rewrites `module` so `target` can print it: removes code the target rejects,
-// assigns legal names and reports the assumptions being made.
+// Prepares a module whose features the target supports (see
+// lowerUnsupportedFeatures) for printing: assigns legal names and reports the
+// assumptions being made.
 void legalizeForTarget(mlir::ModuleOp module, const TargetProfile &target,
                        Diagnostics &diagnostics, const EmitOptions &options = {});
 
@@ -37,6 +40,8 @@ struct TranspileRequest {
   const LanguagePlugin *from = nullptr;
   const LanguagePlugin *to = nullptr;
   EmitOptions options;
+  // When set, receives the features found and the lowerings applied.
+  PlanTrace *planTrace = nullptr;
 };
 
 // Returns the translated source; check `diagnostics` for errors.
@@ -44,7 +49,8 @@ std::string transpile(const TranspileRequest &request, Diagnostics &diagnostics)
 
 // Parses grand IR text and prints it as `to`.
 std::string emitFromIR(const std::string &ir, const LanguagePlugin &to,
-                       const EmitOptions &options, Diagnostics &diagnostics);
+                       const EmitOptions &options, Diagnostics &diagnostics,
+                       PlanTrace *planTrace = nullptr);
 
 // Returns the verified grand IR for a source file.
 std::string importToIR(const std::string &source, const std::string &fileName,

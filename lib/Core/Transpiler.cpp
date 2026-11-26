@@ -1,6 +1,7 @@
 #include "grand/Core/Transpiler.h"
 
 #include "grand/Dialect/GrandDialect.h"
+#include "grand/Features/Lowering.h"
 
 #include "mlir/IR/Diagnostics.h"
 #include "mlir/IR/Verifier.h"
@@ -50,6 +51,8 @@ std::string grand::transpile(const TranspileRequest &request, Diagnostics &diagn
     return {};
   if (mlir::failed(mlir::verify(*module)))
     return {};
+  if (!lowerUnsupportedFeatures(*module, request.to->profile(), diagnostics, request.planTrace))
+    return {};
   legalizeForTarget(*module, request.to->profile(), diagnostics, request.options);
   if (diagnostics.hasErrors() || mlir::failed(mlir::verify(*module)))
     return {};
@@ -57,16 +60,19 @@ std::string grand::transpile(const TranspileRequest &request, Diagnostics &diagn
 }
 
 std::string grand::emitFromIR(const std::string &ir, const LanguagePlugin &to,
-                              const EmitOptions &options, Diagnostics &diagnostics) {
+                              const EmitOptions &options, Diagnostics &diagnostics,
+                              PlanTrace *planTrace) {
   mlir::MLIRContext context;
   registerGrandDialect(context);
   MlirDiagnosticBridge bridge(context, diagnostics);
 
   auto module = mlir::parseSourceString<mlir::ModuleOp>(ir, &context);
-  if (!module)
+  if (!module || mlir::failed(mlir::verify(*module)))
+    return {};
+  if (!lowerUnsupportedFeatures(*module, to.profile(), diagnostics, planTrace))
     return {};
   legalizeForTarget(*module, to.profile(), diagnostics, options);
-  if (diagnostics.hasErrors())
+  if (diagnostics.hasErrors() || mlir::failed(mlir::verify(*module)))
     return {};
   return to.emit(*module, options);
 }

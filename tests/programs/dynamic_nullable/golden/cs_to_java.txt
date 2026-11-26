@@ -1,0 +1,67 @@
+public class Prog {
+    public static NullableInt best = null;
+
+    public static void consider(int value) {
+        if (best == null || !(best == null) && value > best.asInt()) {
+            best = NullableInt.ofInt(value);
+        }
+    }
+
+    public static String describe(NullableInt found) {
+        if (found == null) {
+            return "nothing";
+        }
+        return "found " + (found == null ? "" : String.valueOf(found.asInt()));
+    }
+
+    public static void run() {
+        System.out.println(describe(best));
+        consider(3);
+        consider(9);
+        consider(4);
+        System.out.println(describe(best));
+        final NullableInt temp = best == null ? null : NullableInt.ofInt(best.asInt() + 1);
+        System.out.println(temp == null ? "" : String.valueOf(temp.asInt()));
+        NullableString note = null;
+        if (note == null) {
+            System.out.println("no note yet");
+        }
+        note = NullableString.ofString("ready");
+        System.out.println((note == null ? "" : note.asString()) + "!");
+        Nothing empty = null;
+        if (true) {
+            System.out.println("still empty");
+        }
+    }
+}
+
+class NullableInt {
+    private int intValue;
+
+    public static NullableInt ofInt(int value) {
+        final NullableInt result = new NullableInt();
+        result.intValue = value;
+        return result;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+}
+
+class NullableString {
+    private String stringValue;
+
+    public static NullableString ofString(String value) {
+        final NullableString result = new NullableString();
+        result.stringValue = value;
+        return result;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+}
+
+class Nothing {
+}

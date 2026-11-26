@@ -145,6 +145,12 @@ protected:
   // True when a bare name inside a method may mean a field or method of the
   // class, as in Java and C#. TypeScript always writes `this.`.
   virtual bool implicitThis() const { return true; }
+  // A dynamic value used as a condition. C# converts it to bool, which
+  // throws unless it holds one; TypeScript overrides this with truthiness.
+  virtual mlir::Value dynamicCondition(TSNode node, mlir::Value value);
+  // True when `c ? 1 : "a"` is allowed, as in TypeScript, where its type is
+  // the union of the arms'. grand then treats it as a dynamic value.
+  virtual bool mixedTernaryIsDynamic() const { return false; }
   // True when overriding needs `virtual` and `override`, as in C#. Without
   // them a method of the same signature hides the base one instead.
   virtual bool overridesAreExplicit() const { return false; }
@@ -188,6 +194,8 @@ protected:
   mlir::Type intType();
   mlir::Type boolType();
   mlir::Type stringType();
+  // TypeScript's `any`, C#'s `dynamic`.
+  mlir::Type anyType();
 
   // Classes. Register every class before collecting members, so parseType can
   // recognise class names.
@@ -230,6 +238,9 @@ protected:
   // `(C) x`, `x as C`.
   mlir::Value castTo(TSNode node, TSNode typeNode, TSNode valueNode);
   mlir::Value fieldRef(TSNode node, mlir::Value object, const std::string &name);
+  // `x.name(args)` where x is dynamic, resolved by name at run time.
+  mlir::Value dynamicCall(TSNode node, mlir::Value receiver, const std::string &name,
+                          std::vector<TSNode> arguments);
   mlir::Value staticRef(TSNode node, ClassInfo &cls, const std::string &name);
   // The class an expression such as `Counter` in `Counter.make()` names, if any.
   ClassInfo *classNamed(TSNode node);
@@ -251,6 +262,8 @@ protected:
   void print(mlir::Location location, mlir::Value value, bool newline);
   std::vector<TSNode> argumentNodes(TSNode argumentList);
   mlir::Value binary(TSNode node, const std::string &op, mlir::Value lhs, mlir::Value rhs);
+  // An operator with a dynamic operand, resolved at run time.
+  mlir::Value dynamicBinary(TSNode node, const std::string &op, mlir::Value lhs, mlir::Value rhs);
   mlir::Value divide(TSNode node, TSNode lhs, TSNode rhs);
   std::string decodeString(TSNode node, const std::string &raw);
   static TSNode unwrapParens(TSNode node);
@@ -313,6 +326,7 @@ private:
   mlir::Value ternary(TSNode node);
   mlir::Value unary(TSNode node);
   mlir::Value update(TSNode node);
+  mlir::Value incDec(TSNode node, TSNode operand, bool increment, bool prefix);
   mlir::Value assignment(TSNode node);
   mlir::Value member(TSNode node);
   mlir::Value integerLiteral(TSNode node);

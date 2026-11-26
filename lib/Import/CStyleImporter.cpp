@@ -178,6 +178,7 @@ void CStyleImporter::warn(TSNode node, const std::string &message) {
 Type CStyleImporter::intType() { return IntType::get(&context, 32); }
 Type CStyleImporter::boolType() { return BoolType::get(&context); }
 Type CStyleImporter::stringType() { return StringType::get(&context); }
+Type CStyleImporter::anyType() { return AnyType::get(&context); }
 
 bool CStyleImporter::isSelf(const std::string &object) const {
   // Inside a class with instances, `this` is the object instead.
@@ -1032,7 +1033,8 @@ Value CStyleImporter::toStringValue(Location location, Value value) {
   if (isa<StringType>(value.getType()))
     return value;
   auto op = ToStringOp::create(builder, location, stringType(), value, StringAttr());
-  if (isa<BoolType>(value.getType()))
+  // A dynamic value may hold a bool, so it records how the source spells one.
+  if (isa<BoolType, AnyType>(value.getType()))
     op.setBoolStyle(boolStyle());
   return op;
 }
@@ -1056,6 +1058,8 @@ Value CStyleImporter::binary(TSNode node, const std::string &op, Value lhs, Valu
 
   if (op == "+" && anyString)
     return concat(l, lhs, rhs);
+  if (isa<AnyType>(left) || isa<AnyType>(right))
+    return dynamicBinary(node, op, lhs, rhs);
 
   if (op == "==" || op == "===" || op == "!=" || op == "!==") {
     if (left != right && (coerce(lhs, right) || coerce(rhs, left))) {
@@ -1102,6 +1106,26 @@ Value CStyleImporter::binary(TSNode node, const std::string &op, Value lhs, Valu
   fail(node, "unsupported operator '" + op + "'");
 }
 
+Value CStyleImporter::dynamicBinary(TSNode node, const std::string &op, Value lhs, Value rhs) {
+  static const std::map<std::string, const char *> kinds = {
+      {"+", "add"}, {"-", "sub"}, {"*", "mul"}, {"/", "div"},  {"%", "rem"},  {"<", "lt"},
+      {"<=", "le"}, {">", "gt"},  {">=", "ge"}, {"==", "eq"},  {"===", "eq"}, {"!=", "ne"},
+      {"!==", "ne"}};
+  auto found = kinds.find(op);
+  if (found == kinds.end())
+    fail(node, "operator '" + op + "' is not supported on dynamic values");
+  coerce(lhs, anyType());
+  coerce(rhs, anyType());
+  std::string kind = found->second;
+  bool compares = kind != "add" && kind != "sub" && kind != "mul" && kind != "div" && kind != "rem";
+  return DynBinaryOp::create(builder, loc(node), compares ? boolType() : anyType(), kind, lhs,
+                             rhs);
+}
+
+Value CStyleImporter::dynamicCondition(TSNode node, Value value) {
+  return FromDynamicOp::create(builder, loc(node), boolType(), value);
+}
+
 Value CStyleImporter::divide(TSNode node, TSNode lhs, TSNode rhs) {
   if (divisionCanBeFractional())
     warn(node, "'/' is assumed to divide exactly; use Math.trunc for integer division");
@@ -1117,6 +1141,8 @@ Value CStyleImporter::toBoolean(TSNode node, Value value) {
   Type type = value.getType();
   if (isa<BoolType>(type))
     return value;
+  if (isa<AnyType>(type))
+    return dynamicCondition(node, value);
   if (isa<IntType>(type)) {
     Value zero = IntLitOp::create(builder, l, type, int64Attr(builder, 0));
     return CmpOp::create(builder, l, "ne", value, zero);
@@ -1189,7 +1215,16 @@ Value CStyleImporter::ternary(TSNode node) {
   if (thenType != elseType) {
     Value thenValue = cast<RegionResultOp>(thenRegion->front().back()).getValue();
     Value elseValue = cast<RegionResultOp>(elseRegion->front().back()).getValue();
-    if (coerce(thenValue, elseType)) {
+    // Either arm may be dynamic, so the result is.
+    bool unrelated = !isAssignable(thenType, elseType) && !isAssignable(elseType, thenType) &&
+                     !commonBase(thenType, elseType);
+    if (isa<AnyType>(thenType) || isa<AnyType>(elseType) ||
+        (unrelated && mixedTernaryIsDynamic() && !isa<NullType>(thenType) &&
+         !isa<NullType>(elseType))) {
+      coerce(thenValue, anyType());
+      coerce(elseValue, anyType());
+      thenType = elseType = anyType();
+    } else if (coerce(thenValue, elseType)) {
       thenType = elseType;
     } else if (coerce(elseValue, thenType)) {
       elseType = thenType;
@@ -1217,9 +1252,7 @@ Value CStyleImporter::unary(TSNode node) {
   Location l = loc(node);
 
   if (op == "++" || op == "--")
-    return IncDecOp::create(builder, l, intType(), refOf(operand),
-                            builder.getSI32IntegerAttr(op == "++" ? 1 : -1),
-                            builder.getUnitAttr());
+    return incDec(node, operand, op == "++", /*prefix=*/true);
   if (op == "!") {
     Value inner = requiredExpr(operand);
     if (!isa<BoolType>(inner.getType()))
@@ -1227,6 +1260,11 @@ Value CStyleImporter::unary(TSNode node) {
     return NotOp::create(builder, l, boolType(), inner);
   }
   Value inner = requiredExpr(operand);
+  if (isa<AnyType>(inner.getType())) {
+    if (op != "-")
+      fail(node, "operator '" + op + "' is not supported on dynamic values");
+    return DynNegOp::create(builder, l, anyType(), inner);
+  }
   if (!isa<IntType>(inner.getType()))
     fail(node, "operator '" + op + "' is only supported on integers");
   if (op == "+")
@@ -1251,9 +1289,16 @@ Value CStyleImporter::update(TSNode node) {
   std::string op = operatorOf(node);
   // Java's update_expression covers both forms, so position decides.
   bool prefix = ts_node_start_byte(operand) != ts_node_start_byte(node);
-  UnitAttr prefixAttr = prefix ? builder.getUnitAttr() : UnitAttr();
-  return IncDecOp::create(builder, loc(node), intType(), refOf(operand),
-                          builder.getSI32IntegerAttr(op == "++" ? 1 : -1), prefixAttr);
+  return incDec(node, operand, op == "++", prefix);
+}
+
+Value CStyleImporter::incDec(TSNode node, TSNode operand, bool increment, bool prefix) {
+  Value ref = refOf(operand);
+  // A dynamic variable stays dynamic; it must hold an integer.
+  Type type = isa<AnyType>(cast<RefType>(ref.getType()).getPointee()) ? anyType() : intType();
+  return IncDecOp::create(builder, loc(node), type, ref,
+                          builder.getSI32IntegerAttr(increment ? 1 : -1),
+                          prefix ? builder.getUnitAttr() : UnitAttr());
 }
 
 Value CStyleImporter::assignment(TSNode node) {
@@ -1276,6 +1321,17 @@ Value CStyleImporter::assignment(TSNode node) {
     value = toStringValue(l, value);
     return CompoundAssignOp::create(builder, l, target, "concat", ref, value);
   }
+  if (isa<AnyType>(target)) {
+    static const std::map<std::string, const char *> dynamicKinds = {
+        {"+", "add"}, {"-", "sub"}, {"*", "mul"}, {"/", "div"}, {"%", "rem"}};
+    auto found = dynamicKinds.find(base);
+    if (found == dynamicKinds.end())
+      fail(node, "operator '" + op + "' is not supported on dynamic values");
+    coerce(value, target);
+    return CompoundAssignOp::create(builder, l, target, found->second, ref, value);
+  }
+  if (isa<AnyType>(value.getType()) && isa<IntType>(target))
+    coerce(value, target);
   if (!isa<IntType>(target) || !isa<IntType>(value.getType()))
     fail(node, "operator '" + op + "' is only supported on integers");
   static const std::map<std::string, const char *> kinds = {
@@ -1349,6 +1405,9 @@ Value CStyleImporter::refOf(TSNode node) {
       Value value = requiredExpr(object);
       if (isa<ClassType>(value.getType()))
         return fieldRef(node, value, text(name));
+      if (isa<AnyType>(value.getType()))
+        return DynFieldRefOp::create(builder, loc(node), RefType::get(&context, anyType()), value,
+                                     text(name));
     }
   }
   unsupported(node);
@@ -1373,6 +1432,11 @@ Value CStyleImporter::member(TSNode node) {
   if (isa<ClassType>(value.getType())) {
     Value ref = fieldRef(node, value, property);
     return LoadOp::create(builder, loc(node), cast<RefType>(ref.getType()).getPointee(), ref);
+  }
+  if (isa<AnyType>(value.getType())) {
+    Value ref = DynFieldRefOp::create(builder, loc(node), RefType::get(&context, anyType()), value,
+                                      property);
+    return LoadOp::create(builder, loc(node), anyType(), ref);
   }
   if ((property == "length" || property == "Length") && isa<StringType>(value.getType()))
     return StrLenOp::create(builder, loc(node), intType(), value);
@@ -1399,7 +1463,7 @@ std::vector<TSNode> CStyleImporter::argumentNodes(TSNode argumentList) {
 bool CStyleImporter::coerce(Value &value, Type target) {
   if (value.getType() == target)
     return true;
-  if (isa<NullType>(value.getType()) && isa<ClassType>(target)) {
+  if (isa<NullType>(value.getType()) && isa<ClassType, AnyType>(target)) {
     value.setType(target);
     return true;
   }
@@ -1411,7 +1475,13 @@ bool CStyleImporter::coerce(Value &value, Type target) {
   Operation *user = value.hasOneUse() ? *value.getUsers().begin() : nullptr;
   if (user)
     builder.setInsertionPoint(user);
-  Value cast = UpcastOp::create(builder, value.getLoc(), target, value);
+  Value cast;
+  if (isa<AnyType>(target))
+    cast = ToDynamicOp::create(builder, value.getLoc(), target, value);
+  else if (isa<AnyType>(value.getType()))
+    cast = FromDynamicOp::create(builder, value.getLoc(), target, value);
+  else
+    cast = UpcastOp::create(builder, value.getLoc(), target, value);
   if (user)
     user->replaceUsesOfWith(value, cast);
   value = cast;
@@ -1426,6 +1496,12 @@ CStyleImporter::ClassInfo *CStyleImporter::classOfType(Type type) const {
 bool CStyleImporter::isAssignable(Type from, Type to) const {
   if (from == to)
     return true;
+  // Anything converts to a dynamic value, and a dynamic value converts to
+  // anything, checked at run time.
+  if (isa<AnyType>(to))
+    return true;
+  if (isa<AnyType>(from))
+    return isConcreteType(to);
   if (isa<NullType>(from))
     return isa<ClassType>(to);
   ClassInfo *derived = classOfType(from), *base = classOfType(to);
@@ -1569,6 +1645,17 @@ Value CStyleImporter::fieldRef(TSNode node, Value object, const std::string &nam
                             name);
 }
 
+Value CStyleImporter::dynamicCall(TSNode node, Value receiver, const std::string &name,
+                                  std::vector<TSNode> arguments) {
+  std::vector<Value> values;
+  for (TSNode argument : arguments) {
+    Value value = requiredExpr(argument);
+    coerce(value, anyType());
+    values.push_back(value);
+  }
+  return DynCallOp::create(builder, loc(node), anyType(), receiver, name, ValueRange(values));
+}
+
 Value CStyleImporter::methodCall(TSNode node, Value receiver, const std::string &name,
                                  std::vector<TSNode> arguments) {
   std::string owner = cast<ClassType>(receiver.getType()).getClassName().str();
@@ -1700,7 +1787,7 @@ Value CStyleImporter::newExpression(TSNode node) {
 // A null whose class nothing determined, such as an argument to print.
 void CStyleImporter::reportUntypedNulls() {
   module.walk([&](NullLitOp op) {
-    if (isa<ClassType>(op.getType()))
+    if (isa<ClassType, AnyType>(op.getType()))
       return;
     unsigned line = 0, column = 0;
     if (auto location = dyn_cast<FileLineColLoc>(op.getLoc())) {

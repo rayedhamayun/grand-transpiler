@@ -314,7 +314,11 @@ LogicalResult MethodCallOp::verify() {
 }
 
 LogicalResult NullLitOp::verify() {
-  if (!isa<ClassType>(getType()))
+  if (auto unionType = dyn_cast<UnionType>(getType()))
+    return unionType.contains(NullType::get(getContext()))
+               ? success()
+               : emitOpError("the union has no null alternative");
+  if (!isa<ClassType, AnyType>(getType()))
     return emitOpError("the class of this null was never determined");
   return success();
 }
@@ -377,6 +381,8 @@ LogicalResult CmpOp::verify() {
   static const llvm::StringSet<> preds = {"eq", "ne", "lt", "le", "gt", "ge"};
   if (!preds.contains(getPred()))
     return emitOpError("unknown predicate '") << getPred() << "'";
+  if (!isConcreteType(getLhs().getType()))
+    return emitOpError("dynamic values and unions are compared with dyn_binary");
   if (isa<StringType>(getLhs().getType()))
     return emitOpError("strings are compared with str_eq");
   if (isa<BoolType>(getLhs().getType()) && getPred() != "eq" && getPred() != "ne")
@@ -434,12 +440,111 @@ LogicalResult ContinueOp::verify() {
 LogicalResult ToStringOp::verify() {
   if (isa<ClassType>(getValue().getType()))
     return emitOpError("objects have no portable string form");
+  if (isa<UnionType>(getValue().getType()))
+    return emitOpError("a union is converted one alternative at a time");
   auto style = getBoolStyle();
-  if (isa<BoolType>(getValue().getType())) {
+  // A dynamic value may hold a bool, so it records how the source prints one.
+  if (isa<AnyType>(getValue().getType())) {
+    if (style && *style != "lower" && *style != "pascal")
+      return emitOpError("bool_style must be `lower` or `pascal`");
+  } else if (isa<BoolType>(getValue().getType())) {
     if (!style || (*style != "lower" && *style != "pascal"))
       return emitOpError("bool operand requires bool_style `lower` or `pascal`");
   } else if (style) {
     return emitOpError("bool_style is only valid on bool operands");
   }
+  return success();
+}
+
+//===----------------------------------------------------------------------===//
+// Dynamic values and unions
+//===----------------------------------------------------------------------===//
+
+bool grand::isConcreteType(Type type) {
+  return isa<IntType, BoolType, StringType, ClassType>(type);
+}
+
+// null, int, bool, string, then classes by name. Null comes first so code that
+// branches on a union tests for it first.
+static std::pair<unsigned, StringRef> unionOrderKey(Type type) {
+  if (isa<NullType>(type))
+    return {0, ""};
+  if (isa<IntType>(type))
+    return {1, ""};
+  if (isa<BoolType>(type))
+    return {2, ""};
+  if (isa<StringType>(type))
+    return {3, ""};
+  if (auto cls = dyn_cast<ClassType>(type))
+    return {4, cls.getClassName()};
+  return {5, ""};
+}
+
+SmallVector<Type> grand::canonicalUnionAlternatives(ArrayRef<Type> types) {
+  SmallVector<Type> out(types.begin(), types.end());
+  llvm::stable_sort(out, [](Type a, Type b) { return unionOrderKey(a) < unionOrderKey(b); });
+  out.erase(std::unique(out.begin(), out.end()), out.end());
+  return out;
+}
+
+LogicalResult UnionType::verify(function_ref<InFlightDiagnostic()> emitError,
+                                ArrayRef<Type> alternatives) {
+  bool onlyNull = alternatives.size() == 1 && isa<NullType>(alternatives.front());
+  if (alternatives.size() < 2 && !onlyNull)
+    return emitError() << "a union needs at least two alternatives, or only null";
+  for (Type type : alternatives)
+    if (!isConcreteType(type) && !isa<NullType>(type))
+      return emitError() << "union alternative " << type
+                         << " is not null, int, bool, string or a class";
+  if (SmallVector<Type>(alternatives.begin(), alternatives.end()) !=
+      canonicalUnionAlternatives(alternatives))
+    return emitError() << "union alternatives must be sorted and distinct";
+  return success();
+}
+
+LogicalResult ToDynamicOp::verify() {
+  if (!isConcreteType(getValue().getType()))
+    return emitOpError("operand must be int, bool, string or an object");
+  return success();
+}
+
+LogicalResult FromDynamicOp::verify() {
+  if (!isConcreteType(getType()))
+    return emitOpError("result must be int, bool, string or an object");
+  return success();
+}
+
+LogicalResult DynBinaryOp::verify() {
+  static const llvm::StringSet<> arithmetic = {"add", "sub", "mul", "div", "rem"};
+  static const llvm::StringSet<> comparisons = {"lt", "le", "gt", "ge", "eq", "ne"};
+  bool compares = comparisons.contains(getKind());
+  if (!compares && !arithmetic.contains(getKind()))
+    return emitOpError("unknown kind '") << getKind() << "'";
+  if (compares != isa<BoolType>(getType()))
+    return emitOpError("comparisons produce bool, other kinds a dynamic value");
+  return success();
+}
+
+LogicalResult DynFieldRefOp::verify() {
+  if (!isa<AnyType>(getRef().getType().getPointee()))
+    return emitOpError("a field found by name holds a dynamic value");
+  return success();
+}
+
+LogicalResult UnionWrapOp::verify() {
+  if (!getType().contains(getValue().getType()))
+    return emitOpError("operand type is not an alternative of ") << getType();
+  return success();
+}
+
+LogicalResult UnionIsOp::verify() {
+  if (!getValue().getType().contains(getAlternative()))
+    return emitOpError("tested type is not an alternative of ") << getValue().getType();
+  return success();
+}
+
+LogicalResult UnionGetOp::verify() {
+  if (!getValue().getType().contains(getType()))
+    return emitOpError("result type is not an alternative of ") << getValue().getType();
   return success();
 }

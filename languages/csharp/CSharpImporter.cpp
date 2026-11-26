@@ -446,6 +446,8 @@ protected:
       return boolType();
     if (name == "string" || name == "String")
       return stringType();
+    if (name == "dynamic")
+      return anyType();
     if (name == "var")
       return nullptr;
     if (findClass(name))
@@ -504,6 +506,8 @@ protected:
       if (isa<StringType>(rhs.getType()))
         return StrEqOp::create(builder, l, boolType(), receiver, rhs);
     }
+    if (isa<AnyType>(receiver.getType()))
+      return dynamicCall(node, receiver, method, args);
     unsupported(node);
   }
 

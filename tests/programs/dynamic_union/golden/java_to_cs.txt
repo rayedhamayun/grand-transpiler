@@ -1,0 +1,30 @@
+using System;
+
+public class Prog
+{
+    public static string show(string value)
+    {
+        return "[" + value + "]";
+    }
+
+    public static void run()
+    {
+        int number = 41;
+        Console.WriteLine(show("" + number));
+        number = number + 1;
+        Console.WriteLine(number);
+        string text = "forty";
+        Console.WriteLine(show(text));
+        text = text + 1;
+        Console.WriteLine(text);
+        if (text == "forty1")
+        {
+            Console.WriteLine("text now");
+        }
+        string flag = "set";
+        if (flag != "")
+        {
+            Console.WriteLine("truthy " + flag);
+        }
+    }
+}

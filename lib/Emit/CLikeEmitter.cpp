@@ -127,7 +127,7 @@ std::string CLikeEmitter::defaultValue(Type type) {
     return "0";
   if (isa<BoolType>(type))
     return "false";
-  if (isa<ClassType>(type))
+  if (isa<ClassType, AnyType>(type))
     return "null";
   return "\"\"";
 }
@@ -403,6 +403,8 @@ std::string CLikeEmitter::refName(Value ref) {
   if (auto field = ref.getDefiningOp<FieldRefOp>())
     return text(field.getObject(), kPrecPostfix) + "." +
            memberName(field.getObject().getType(), field.getField());
+  if (auto field = ref.getDefiningOp<DynFieldRefOp>())
+    return text(field.getObject(), kPrecPostfix) + "." + field.getField().str();
   auto global = ref.getDefiningOp<GlobalRefOp>();
   return symbolText(global.getGlobal());
 }
@@ -567,6 +569,33 @@ Expr CLikeEmitter::expressionOp(Operation *op) {
         return stringEquals(expr(o.getLhs()), expr(o.getRhs()), false);
       })
       .Case<ToStringOp>([&](ToStringOp o) { return stringOperand(o.getResult(), false); })
+      // A language that prints dynamic values converts them implicitly.
+      .Case<ToDynamicOp>([&](ToDynamicOp o) { return expr(o.getValue()); })
+      .Case<FromDynamicOp>([&](FromDynamicOp o) { return expr(o.getValue()); })
+      .Case<DynTruthyOp>([&](DynTruthyOp o) { return expr(o.getValue()); })
+      .Case<DynBinaryOp>([&](DynBinaryOp o) -> Expr {
+        llvm::StringRef kind = o.getKind();
+        if (kind == "div")
+          return divide(expr(o.getLhs()), expr(o.getRhs()));
+        if (kind == "eq" || kind == "ne")
+          return bin(o.getLhs(), o.getRhs(), equalsOperator(kind == "ne").c_str(),
+                     kPrecEquality);
+        static const llvm::StringMap<std::pair<const char *, int>> symbols = {
+            {"add", {"+", kPrecAdditive}},       {"sub", {"-", kPrecAdditive}},
+            {"mul", {"*", kPrecMultiplicative}}, {"rem", {"%", kPrecMultiplicative}},
+            {"lt", {"<", kPrecRelational}},      {"le", {"<=", kPrecRelational}},
+            {"gt", {">", kPrecRelational}},      {"ge", {">=", kPrecRelational}}};
+        auto symbol = symbols.lookup(kind);
+        return bin(o.getLhs(), o.getRhs(), symbol.first, symbol.second);
+      })
+      .Case<DynNegOp>([&](DynNegOp o) -> Expr {
+        return {"-" + text(o.getValue(), kPrecUnary + 1), kPrecUnary};
+      })
+      .Case<DynCallOp>([&](DynCallOp call) -> Expr {
+        return {text(call.getReceiver(), kPrecPostfix) + "." + call.getMethod().str() + "(" +
+                    argumentList(call.getArgs()) + ")",
+                kPrecPostfix};
+      })
       .Default([&](Operation *other) -> Expr {
         llvm_unreachable("unhandled op in expression position");
       });

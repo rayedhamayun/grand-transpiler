@@ -1,0 +1,29 @@
+export function show(value: any): string {
+    return "[" + value + "]";
+}
+
+export function bump(value: any): any {
+    return value + 1;
+}
+
+export function run(): void {
+    let item: any = 41;
+    console.log(show(item));
+    item = bump(item);
+    console.log(item);
+    item = "forty";
+    console.log(show(item));
+    item = bump(item);
+    console.log(item);
+    if (item === "forty1") {
+        console.log("text now");
+    }
+    let flag: any = 0;
+    if (flag === 1) {
+        console.log("never");
+    }
+    flag = "set";
+    if (flag === "set") {
+        console.log("truthy " + flag);
+    }
+}

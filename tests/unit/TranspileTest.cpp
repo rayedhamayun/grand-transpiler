@@ -1,8 +1,13 @@
 #include "grand/Core/Transpiler.h"
+#include "grand/Features/Lowering.h"
+
+#include "mlir/Parser/Parser.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 using namespace grand;
 
@@ -671,6 +676,236 @@ TEST(IR, ImportedIRCanBeEmittedLater) {
   std::string java = emitFromIR(ir, *findLanguage("java"), options, diagnostics);
   EXPECT_CONTAINS(java, "public class Prog {");
   EXPECT_CONTAINS(java, "return a + 1;");
+}
+
+//===----------------------------------------------------------------------===//
+// Features: TypeScript any, C# dynamic, and the planner that removes them
+//===----------------------------------------------------------------------===//
+
+TEST(Features, DynamicStaysDynamicWhereSupported) {
+  Result cs = translate("typescript", "csharp", R"(
+    export function run(): void {
+      let x: any = 5;
+      x = x + 1;
+      console.log(x);
+    })");
+  ASSERT_FALSE(cs.diagnostics.hasErrors());
+  EXPECT_CONTAINS(cs.output, "dynamic x = 5;");
+  EXPECT_CONTAINS(cs.output, "x = x + 1;");
+
+  Result ts = translate("csharp", "typescript", R"(class P {
+    static void run() { dynamic d = "a"; Console.WriteLine(d + 1); }
+  })");
+  ASSERT_FALSE(ts.diagnostics.hasErrors());
+  EXPECT_CONTAINS(ts.output, "const d: any = \"a\";");
+}
+
+TEST(Features, DynamicTypesAreInferredForJava) {
+  Result r = translate("typescript", "java", R"(
+    function twice(v: any): any { return v * 2; }
+    export function run(): void {
+      let n: any = 4;
+      let s: any = "x";
+      console.log(twice(n) + s);
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "public static int twice(int v) {");
+  EXPECT_CONTAINS(r.output, "int n = 4;");
+  EXPECT_CONTAINS(r.output, "String s = \"x\";");
+  EXPECT_LACKS(r.output, "Object");
+  EXPECT_TRUE(r.hasMessage("parameter 'v' of 'twice' is declared dynamic and translated as int"));
+}
+
+TEST(Features, DynamicObjectsResolveToTheirClass) {
+  Result r = translate("typescript", "java", R"(
+    class Box {
+      size: number = 2;
+      grow(by: number): number { this.size += by; return this.size; }
+    }
+    export function run(): void {
+      const b: any = new Box();
+      console.log(b.grow(3) + b.size);
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "final Box b = new Box();");
+  EXPECT_CONTAINS(r.output, "b.grow(3) + b.size");
+}
+
+TEST(Features, CommonBaseClassIsChosen) {
+  Result r = translate("typescript", "java", R"(
+    class Animal { name(): string { return "animal"; } }
+    class Dog extends Animal { override name(): string { return "dog"; } }
+    class Cat extends Animal { override name(): string { return "cat"; } }
+    export function run(): void {
+      let pet: any = new Dog();
+      console.log(pet.name());
+      pet = new Cat();
+      console.log(pet.name());
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "Animal pet = new Dog();");
+  EXPECT_CONTAINS(r.output, "pet = new Cat();");
+}
+
+TEST(Features, MixedTypesBecomeATaggedClass) {
+  PlanTrace trace;
+  TranspileRequest request;
+  request.source = R"(
+    export function run(): void {
+      let v: any = 1;
+      v = "one";
+      console.log(v);
+    })";
+  request.fileName = "input";
+  request.from = findLanguage("typescript");
+  request.to = findLanguage("java");
+  request.options.className = "Prog";
+  request.planTrace = &trace;
+  Diagnostics diagnostics;
+  std::string output = transpile(request, diagnostics);
+  ASSERT_FALSE(diagnostics.hasErrors());
+  EXPECT_CONTAINS(output, "class IntOrString {");
+  EXPECT_CONTAINS(output, "IntOrString v = IntOrString.ofInt(1);");
+  EXPECT_CONTAINS(output, "v.isInt() ? String.valueOf(v.asInt()) : v.asString()");
+
+  std::vector<std::string> steps;
+  for (const PlanStep &step : trace.steps)
+    steps.push_back(step.lowering);
+  EXPECT_NE(std::find(steps.begin(), steps.end(), "infer-dynamic-types"), steps.end());
+  EXPECT_NE(std::find(steps.begin(), steps.end(), "union-to-tagged-class"), steps.end());
+  EXPECT_TRUE(trace.unsupported.contains(Feature::DynamicType));
+}
+
+TEST(Features, TruthinessRemovesDynamicForCSharp) {
+  Result r = translate("typescript", "csharp", R"(
+    export function run(): void {
+      let s: any = "text";
+      if (s) { console.log(s); }
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_LACKS(r.output, "dynamic");
+  EXPECT_CONTAINS(r.output, "string s = \"text\";");
+  EXPECT_CONTAINS(r.output, "if (s != \"\")");
+}
+
+TEST(Features, UninferableDynamicValuesAreErrors) {
+  Result never = translate("typescript", "java", R"(
+    export function run(): void { let x: any; console.log("hi"); })");
+  EXPECT_TRUE(never.diagnostics.hasErrors());
+  EXPECT_TRUE(never.hasMessage("cannot infer a type for variable 'x'"));
+
+  Result op = translate("typescript", "java", R"(
+    export function run(): void { let x: any = 1; console.log(x & 2); })");
+  EXPECT_TRUE(op.hasMessage("operator '&' is not supported on dynamic values"));
+}
+
+TEST(Features, ConstructorOverloadsHaveNoLowering) {
+  Result r = translate("java", "typescript", R"(
+    class Q { int a; Q() { a = 1; } Q(int x) { a = x; } }
+    class P { static void run() { System.out.println(new Q(2).a); } })");
+  EXPECT_TRUE(r.diagnostics.hasErrors());
+  EXPECT_TRUE(r.hasMessage("class 'Q' has 2 constructors, but the target language allows only "
+                           "one per class"));
+}
+
+TEST(Features, DetectionMatchesTheProgram) {
+  mlir::MLIRContext context;
+  registerGrandDialect(context);
+  Diagnostics diagnostics;
+  std::string ir = importToIR(R"(
+    function f(a: any): any { return a; }
+    export function run(): void {
+      if (f(1)) { console.log("x"); }
+      while (true) { break; console.log("dead"); }
+    })",
+                              "input", *findLanguage("typescript"), diagnostics);
+  ASSERT_FALSE(diagnostics.hasErrors());
+  auto module = mlir::parseSourceString<mlir::ModuleOp>(ir, &context);
+  ASSERT_TRUE(module);
+  FeatureSet found = detectFeatures(*module);
+  EXPECT_TRUE(found.contains(Feature::DynamicType));
+  EXPECT_TRUE(found.contains(Feature::DynamicTruthiness));
+  EXPECT_TRUE(found.contains(Feature::UnreachableCode));
+  EXPECT_FALSE(found.contains(Feature::UnionTypes));
+  EXPECT_FALSE(found.contains(Feature::Classes));
+}
+
+TEST(Features, NullableValuesBecomeNullableClasses) {
+  Result r = translate("typescript", "java", R"(
+    let best: any = null;
+    export function run(): void {
+      if (best === null) { best = 4; }
+      console.log(best + 1);
+      let never: any = null;
+      if (never === null) { console.log("empty"); }
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "public static NullableInt best = null;");
+  EXPECT_CONTAINS(r.output, "if (best == null) {");
+  EXPECT_CONTAINS(r.output, "best = NullableInt.ofInt(4);");
+  // TypeScript counts null as 0 in arithmetic.
+  EXPECT_CONTAINS(r.output, "best == null ? 0 + 1 : best.asInt() + 1");
+  EXPECT_CONTAINS(r.output, "Nothing never = null;");
+  EXPECT_CONTAINS(r.output, "class Nothing {");
+  EXPECT_LACKS(r.output, "private int tag;");
+}
+
+TEST(Features, NullKeepsTheSourceLanguageMeaning) {
+  // C# prints null as nothing, and null + 1 is null.
+  Result r = translate("csharp", "java", R"(class P {
+    static void run() {
+      dynamic x = null;
+      Console.WriteLine("[" + x + "]");
+      x = 2;
+      Console.WriteLine(x + 1);
+    } })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "\"[\" + (x == null ? \"\" : String.valueOf(x.asInt())) + \"]\"");
+  EXPECT_CONTAINS(r.output, "x == null ? null : NullableInt.ofInt(x.asInt() + 1)");
+}
+
+TEST(Features, ShadowedLocalsAreRenamedByALowering) {
+  PlanTrace trace;
+  TranspileRequest request;
+  request.source = R"(
+    export function run(): void {
+      const x = 1;
+      if (x > 0) { const x = 2; console.log(x); }
+    })";
+  request.fileName = "input";
+  request.from = findLanguage("typescript");
+  request.to = findLanguage("java");
+  request.options.className = "Prog";
+  request.planTrace = &trace;
+  Diagnostics diagnostics;
+  std::string output = transpile(request, diagnostics);
+  ASSERT_FALSE(diagnostics.hasErrors());
+  EXPECT_CONTAINS(output, "final int x_2 = 2;");
+  EXPECT_TRUE(trace.unsupported.contains(Feature::LocalShadowing));
+  ASSERT_FALSE(trace.steps.empty());
+  bool renamed = false;
+  for (const PlanStep &step : trace.steps)
+    renamed = renamed || step.lowering == "rename-shadowed-locals";
+  EXPECT_TRUE(renamed);
+
+  Result ts = translate("typescript", "typescript", request.source);
+  EXPECT_CONTAINS(ts.output, "const x = 2;");
+}
+
+TEST(Features, FieldsAndMethodsSharingANameAreSeparated) {
+  Result java = translate("java", "java", R"(
+    class Counter { int count = 0; int count() { return count; } }
+    class P { static void run() { System.out.println(new Counter().count()); } })");
+  ASSERT_FALSE(java.diagnostics.hasErrors());
+  EXPECT_CONTAINS(java.output, "int count() {");
+
+  Result cs = translate("java", "csharp", R"(
+    class Counter { int count = 0; int count() { return count; } }
+    class P { static void run() { System.out.println(new Counter().count()); } })");
+  ASSERT_FALSE(cs.diagnostics.hasErrors());
+  EXPECT_CONTAINS(cs.output, "public int count_2()");
+  EXPECT_CONTAINS(cs.output, "new Counter().count_2()");
+  EXPECT_TRUE(cs.hasMessage("'Counter.count' is emitted as 'count_2'"));
 }
 
 } // namespace

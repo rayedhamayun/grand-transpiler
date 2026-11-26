@@ -286,6 +286,8 @@ protected:
       return boolType();
     if (name == "string")
       return stringType();
+    if (name == "any")
+      return anyType();
     // `T | null` is how TypeScript spells an object reference that may be null.
     size_t bar = name.find('|');
     if (bar != std::string::npos) {
@@ -376,7 +378,16 @@ protected:
       return methodCall(node, receiver, method, args);
     if (method == "toString" && args.empty())
       return toStringValue(l, receiver);
+    if (isa<AnyType>(receiver.getType()))
+      return dynamicCall(node, receiver, method, args);
     unsupported(node);
+  }
+
+  bool mixedTernaryIsDynamic() const override { return true; }
+
+  // TypeScript's truthiness: false for 0, "", false, null and undefined.
+  Value dynamicCondition(TSNode node, Value value) override {
+    return DynTruthyOp::create(builder, loc(node), boolType(), value);
   }
 
   // `(a >>> b) | 0` is how TypeScript spells a signed 32-bit logical shift.

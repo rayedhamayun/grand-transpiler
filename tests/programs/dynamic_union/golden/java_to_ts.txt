@@ -1,0 +1,21 @@
+export function show(value: string): string {
+    return "[" + value + "]";
+}
+
+export function run(): void {
+    let number = 41;
+    console.log(show("" + number));
+    number = number + 1;
+    console.log(number);
+    let text = "forty";
+    console.log(show(text));
+    text = text + 1;
+    console.log(text);
+    if (text === "forty1") {
+        console.log("text now");
+    }
+    const flag = "set";
+    if (flag !== "") {
+        console.log("truthy " + flag);
+    }
+}

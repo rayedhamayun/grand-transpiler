@@ -58,7 +58,7 @@ TEST_F(DialectTest, FunctionWithParamsAndArithmetic) {
       %0 = grand.load %ra : !grand.ref<!grand.int<32>> -> !grand.int<32>
       %1 = grand.load %rb : !grand.ref<!grand.int<32>> -> !grand.int<32>
       %2 = grand.add %0, %1 : !grand.int<32>
-      grand.return %2 : !grand.int<32>
+      grand.return(%2 : !grand.int<32>)
     })");
 }
 
@@ -99,7 +99,7 @@ TEST_F(DialectTest, StructuredControlFlowWithEarlyExits) {
         }
       }
       %v = grand.load %r : !grand.ref<!grand.int<32>> -> !grand.int<32>
-      grand.return %v : !grand.int<32>
+      grand.return(%v : !grand.int<32>)
     })");
 }
 
@@ -117,7 +117,7 @@ TEST_F(DialectTest, ShortCircuitAndTernary) {
         %4 = grand.str_lit "no"
         grand.region_result %4 : !grand.string
       }
-      grand.return %2 : !grand.string
+      grand.return(%2 : !grand.string)
     })");
 }
 
@@ -129,7 +129,7 @@ TEST_F(DialectTest, StringsAndPrint) {
       %2 = grand.str_concat %0, %1
       %3 = grand.str_len %2 : !grand.int<32>
       %4 = grand.to_string %3 : !grand.int<32>
-      grand.print %4 newline
+      grand.print(%4) newline
     })");
 }
 
@@ -146,7 +146,7 @@ TEST_F(DialectTest, RejectsWrongReturnType) {
   expectRejected(R"(
     grand.func @f() -> !grand.int<32> {
       %0 = grand.bool_lit true
-      grand.return %0 : !grand.bool
+      grand.return(%0 : !grand.bool)
     })", "expected");
 }
 
@@ -204,7 +204,7 @@ static const char *kCounterClass = R"(
         %0 = grand.this : !grand.class<@Counter>
         %1 = grand.field_ref %0, @count : !grand.class<@Counter> -> !grand.ref<!grand.int<32>>
         %2 = grand.load %1 : !grand.ref<!grand.int<32>> -> !grand.int<32>
-        grand.return %2 : !grand.int<32>
+        grand.return(%2 : !grand.int<32>)
       }
     })";
 
@@ -217,7 +217,7 @@ TEST_F(DialectTest, ClassesAndObjects) {
       %3 = grand.cmp "ne" %1, %2 : !grand.class<@Counter>
       %4 = grand.null : !grand.class<@Counter>
       %5 = grand.method_call %4, @get() : !grand.class<@Counter>, () -> !grand.int<32>
-      grand.return %5 : !grand.int<32>
+      grand.return(%5 : !grand.int<32>)
     })");
 }
 
@@ -270,12 +270,12 @@ TEST_F(DialectTest, StaticMembersAndAccess) {
         %0 = grand.global_ref @Counter::@made : !grand.ref<!grand.int<32>>
         %1 = grand.incdec %0 1 : !grand.ref<!grand.int<32>> -> !grand.int<32>
         %2 = grand.new() : () -> !grand.class<@Counter>
-        grand.return %2 : !grand.class<@Counter>
+        grand.return(%2 : !grand.class<@Counter>)
       }
     }
     grand.func @f() -> !grand.class<@Counter> {
       %0 = grand.call @Counter::@make() : () -> !grand.class<@Counter>
-      grand.return %0 : !grand.class<@Counter>
+      grand.return(%0 : !grand.class<@Counter>)
     })");
 }
 
@@ -308,7 +308,7 @@ static const char *kHierarchy = R"(
       grand.func @sound() -> !grand.string attributes {is_abstract}
       grand.func @name() -> !grand.string {
         %0 = grand.str_lit "animal"
-        grand.return %0 : !grand.string
+        grand.return(%0 : !grand.string)
       }
     }
     grand.class @Dog extends @Animal {
@@ -317,7 +317,7 @@ static const char *kHierarchy = R"(
       }
       grand.func @sound() -> !grand.string {
         %0 = grand.super_call @Animal::@name() : () -> !grand.string
-        grand.return %0 : !grand.string
+        grand.return(%0 : !grand.string)
       }
     }
     grand.class @Cat {
@@ -331,7 +331,7 @@ TEST_F(DialectTest, Inheritance) {
       %2 = grand.instance_of %1, @Dog : !grand.class<@Animal>
       %3 = grand.null : !grand.class<@Animal>
       %4 = grand.downcast %3 : !grand.class<@Animal> -> !grand.class<@Dog>
-      grand.return %2 : !grand.bool
+      grand.return(%2 : !grand.bool)
     })");
 }
 
@@ -361,6 +361,98 @@ TEST_F(DialectTest, RejectsInheritanceCycle) {
     }
     grand.class @B extends @A {
     })", "inheritance cycle");
+}
+
+TEST_F(DialectTest, DynamicValues) {
+  expectRoundTrip(R"(
+    grand.func @f(%a: !grand.any) -> !grand.any {
+      %ra = grand.var "a" param init %a : !grand.any : !grand.ref<!grand.any>
+      %0 = grand.load %ra : !grand.ref<!grand.any> -> !grand.any
+      %1 = grand.int_lit 1 : !grand.int<32>
+      %2 = grand.to_dynamic %1 : !grand.int<32>
+      %3 = grand.dyn_binary "add" %0, %2 : !grand.any
+      %4 = grand.dyn_binary "lt" %3, %2 : !grand.bool
+      %5 = grand.dyn_truthy %3
+      %6 = grand.from_dynamic %3 : !grand.int<32>
+      %7 = grand.null : !grand.any
+      %8 = grand.dyn_field_ref %0, "x" : !grand.ref<!grand.any>
+      %9 = grand.dyn_call %0, "m"(%7) : !grand.any
+      grand.return(%3 : !grand.any)
+    })");
+}
+
+TEST_F(DialectTest, RejectsMisusedDynamicOps) {
+  expectRejected(R"(
+    grand.func @f(%a: !grand.any) {
+      %0 = grand.dyn_binary "lt" %a, %a : !grand.any
+    })", "comparisons produce bool");
+  expectRejected(R"(
+    grand.func @f(%a: !grand.any) {
+      %0 = grand.dyn_binary "pow" %a, %a : !grand.any
+    })", "unknown kind");
+  expectRejected(R"(
+    grand.func @f(%a: !grand.any) {
+      %0 = grand.to_dynamic %a : !grand.any
+    })", "operand must be int, bool, string or an object");
+  expectRejected(R"(
+    grand.func @f(%a: !grand.any) {
+      %0 = grand.cmp "eq" %a, %a : !grand.any
+    })", "compared with dyn_binary");
+}
+
+TEST_F(DialectTest, Unions) {
+  expectRoundTrip(R"(
+    grand.func @f(%u: !grand.union<[!grand.int<32>, !grand.string]>) -> !grand.bool {
+      %0 = grand.union_is %u, !grand.int<32> : !grand.union<[!grand.int<32>, !grand.string]>
+      %1 = grand.union_get %u : !grand.union<[!grand.int<32>, !grand.string]> -> !grand.string
+      %2 = grand.union_wrap %1 : !grand.string -> !grand.union<[!grand.int<32>, !grand.string]>
+      grand.return(%0 : !grand.bool)
+    })");
+}
+
+TEST_F(DialectTest, UnionAlternativesAreCanonical) {
+  mlir::Type intType = grand::IntType::get(&ctx, 32);
+  mlir::Type stringType = grand::StringType::get(&ctx);
+  mlir::Type boolType = grand::BoolType::get(&ctx);
+  auto a = grand::UnionType::get(&ctx, {stringType, intType, stringType});
+  auto b = grand::UnionType::get(&ctx, {intType, stringType});
+  EXPECT_EQ(a, b);
+  EXPECT_TRUE(a.contains(intType));
+  EXPECT_FALSE(a.contains(boolType));
+  // Parsing goes through the same builder, so the alternatives are sorted.
+  auto parsed = parse(R"(
+    grand.func @f(%u: !grand.union<[!grand.string, !grand.int<32>, !grand.string]>) {
+    })");
+  ASSERT_TRUE(parsed) << lastError;
+  EXPECT_NE(print(*parsed).find("!grand.union<[!grand.int<32>, !grand.string]>"),
+            std::string::npos)
+      << print(*parsed);
+  expectRejected(R"(
+    grand.func @f(%u: !grand.union<[!grand.int<32>]>) {
+    })", "at least two alternatives");
+  expectRoundTrip(R"(
+    grand.func @f(%u: !grand.union<[!grand.null]>, %v: !grand.union<[!grand.null, !grand.int<32>]>) {
+      %0 = grand.union_is %v, !grand.null : !grand.union<[!grand.null, !grand.int<32>]>
+      %1 = grand.null : !grand.union<[!grand.null, !grand.int<32>]>
+    })");
+  expectRejected(R"(
+    grand.func @f(%u: !grand.union<[!grand.int<32>, !grand.string]>) {
+      %0 = grand.union_get %u : !grand.union<[!grand.int<32>, !grand.string]> -> !grand.bool
+    })", "not an alternative");
+}
+
+// A bare return or print may be followed by unreachable code, which the
+// importers produce; its first token must not read as their operand.
+TEST_F(DialectTest, CodeAfterBareReturnAndPrintRoundTrips) {
+  expectRoundTrip(R"(
+    grand.func @f() {
+      grand.print
+      %0 = grand.str_lit "after print"
+      grand.print(%0) newline
+      grand.return
+      %1 = grand.str_lit "dead"
+      grand.print(%1) newline
+    })");
 }
 
 } // namespace

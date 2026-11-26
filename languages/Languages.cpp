@@ -21,6 +21,12 @@ const LanguagePlugin *grand::findLanguage(const std::string &name) {
   return nullptr;
 }
 
+const TargetProfile *grand::sourceProfile(mlir::ModuleOp module) {
+  auto name = module->getAttrOfType<mlir::StringAttr>("grand.source_language");
+  const LanguagePlugin *language = name ? findLanguage(name.str()) : nullptr;
+  return language ? &language->profile() : nullptr;
+}
+
 const LanguagePlugin *grand::findLanguageByExtension(const std::string &extension) {
   return findLanguage(extension);
 }

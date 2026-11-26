@@ -3,6 +3,8 @@
 #include "grand/Core/Transpiler.h"
 #include "grand/Emit/CLikeEmitter.h"
 
+#include "llvm/Support/ErrorHandling.h"
+
 using namespace mlir;
 using namespace grand;
 
@@ -14,6 +16,10 @@ protected:
   bool braceOnOwnLine() const override { return true; }
 
   std::string typeName(Type type) override {
+    if (isa<UnionType>(type))
+      llvm::report_fatal_error("C# has no union types; the planner removes them");
+    if (isa<AnyType>(type))
+      return "dynamic";
     if (isa<ClassType>(type))
       return classNameOf(type);
     if (isa<IntType>(type))
@@ -157,6 +163,11 @@ protected:
 
 TargetProfile makeProfile() {
   TargetProfile profile;
+  // C# has no truthiness: `if (d)` throws unless d holds a bool.
+  profile.features = {Feature::Classes, Feature::FunctionOverloads,
+                      Feature::ConstructorOverloads, Feature::DynamicType};
+  profile.boolTextStyle = "pascal";
+  profile.nullText = "";
   profile.wrapsInClass = true;
   profile.fieldInitBeforeBase = true;
   profile.reservedEscapePrefix = "@";

@@ -3,6 +3,8 @@
 #include "grand/Core/Transpiler.h"
 #include "grand/Emit/CLikeEmitter.h"
 
+#include "llvm/Support/ErrorHandling.h"
+
 using namespace mlir;
 using namespace grand;
 
@@ -14,6 +16,10 @@ protected:
   std::string equalsOperator(bool negate) override { return negate ? "!==" : "==="; }
 
   std::string typeName(Type type) override {
+    if (isa<UnionType>(type))
+      llvm::report_fatal_error("unions are not printed in TypeScript; the planner removes them");
+    if (isa<AnyType>(type))
+      return "any";
     if (isa<ClassType>(type))
       return classNameOf(type);
     if (isa<IntType>(type))
@@ -33,8 +39,10 @@ protected:
              nullableTypeName(var.getRef().getType().getPointee()) + " = null";
     if (init.empty())
       return "let " + name + ": " + typeName(var.getRef().getType().getPointee());
-    // TypeScript would infer the narrower class of an upcast initialiser.
-    if (var.getInit().getDefiningOp<UpcastOp>())
+    // TypeScript would infer the narrower class of an upcast initialiser, and
+    // the initialiser's own type for a dynamic variable.
+    if (var.getInit().getDefiningOp<UpcastOp>() || var.getInit().getDefiningOp<FromDynamicOp>() ||
+        isa<AnyType>(var.getRef().getType().getPointee()))
       return (isReassigned(var) ? "let " : "const ") + name + ": " +
              typeName(var.getRef().getType().getPointee()) + " = " + init;
     return (isReassigned(var) ? "let " : "const ") + name + " = " + init;
@@ -166,8 +174,10 @@ protected:
       blank();
     for (GlobalOp global : module.getOps<GlobalOp>()) {
       first = false;
+      std::string annotation = isa<AnyType>(global.getType()) ? ": any" : "";
       line(std::string("export ") + (global.getIsConst() ? "const " : "let ") +
-           symbolNames.lookup(global.getSymName()) + " = " + globalInit(global) + ";");
+           symbolNames.lookup(global.getSymName()) + annotation + " = " + globalInit(global) +
+           ";");
     }
     for (FuncOp func : module.getOps<FuncOp>()) {
       if (func.getEntry())
@@ -219,10 +229,10 @@ protected:
 
 TargetProfile makeProfile() {
   TargetProfile profile;
-  profile.allowsLocalShadowing = true;
-  profile.allowsOverloads = false;
+  profile.features = {Feature::Classes, Feature::DynamicType, Feature::DynamicTruthiness,
+                      Feature::TopLevelStatements, Feature::LocalShadowing};
+  profile.nullIsZero = true;
   profile.numbersAreDoubles = true;
-  profile.entryIsTopLevel = true;
   profile.reservedWords = {
       "arguments", "await", "break", "case", "catch", "class", "const", "continue", "debugger",
       "default", "delete", "do", "else", "enum", "eval", "export", "extends", "false", "finally",

@@ -6,8 +6,11 @@ and from every other registered language. Java, C# and TypeScript are supported
 at feature level 1.
 
 ```
-source -> tree-sitter CST -> importer -> grand IR -> target passes -> emitter -> source
+source -> tree-sitter CST -> importer -> grand IR -> feature lowerings -> naming -> emitter -> source
 ```
+
+Between import and printing, grand IR is rewritten until it only uses features
+the target language supports; see [Features and lowerings](#features-and-lowerings).
 
 ## Build
 
@@ -29,6 +32,8 @@ build/tools/grandc/grandc input.java --to typescript -o output.ts
 build/tools/grandc/grandc input.ts --to csharp --class Program -o Program.cs
 build/tools/grandc/grandc input.cs --emit-ir -o program.mlir
 build/tools/grandc/grandc program.mlir --to java -o Program.java
+build/tools/grandc/grandc input.ts --to java --show-plan   # also list the lowerings applied
+build/tools/grandc/grandc --features                       # which language supports what
 ```
 
 Warnings go to stderr. Read them: they state the assumptions behind the output
@@ -118,6 +123,123 @@ These are reported as errors rather than translated:
 | Printing an object or converting it to a string | objects have no portable string form |
 | A `null` whose class cannot be inferred (`let x = null`, `null == null`) | needs an annotation |
 
+## Dynamic values: TypeScript `any`, C# `dynamic`
+
+TypeScript `any` and C# `dynamic` become grand's `any` type. It is allowed on
+variables, parameters, return types, fields and globals. A dynamic value can be:
+
+- used with `+ - * / %`, `< <= > >=` and `== != === !==`. `+` concatenates
+  when either side is a string. Compound assignment and `++`/`--` also work.
+- printed, concatenated and interpolated.
+- read and written through a field (`x.f`), or used to call a method (`x.m()`).
+- used as a condition. In TypeScript this follows truthiness; in C# the value
+  must hold a bool.
+- converted to a typed variable: `const n: number = x`, `int n = d`.
+
+TypeScript keeps `any` and C# keeps `dynamic`. Java has neither, so for Java
+the type a dynamic value really holds is inferred from the whole program:
+
+| What the value holds | Java output |
+|---|---|
+| Always one type | That type: `let n: any = 4` becomes `int n = 4` |
+| Objects of several classes with a common base class | The base class |
+| Several types, such as numbers and strings | A generated tagged class, such as `IntOrString`, with `ofInt`, `isInt` and `asInt`. Operators on it branch on the type it holds |
+| One of int, string or bool, and sometimes `null` | A wrapper class such as `NullableInt`, where `null` is a null reference: `if (best == null)` |
+| Several types, and sometimes `null` | A tagged class such as `IntOrString`, which may be `null` |
+| Only ever `null` | The empty class `Nothing`, always `null` |
+
+Operators keep the source language's meaning for `null`. In TypeScript, `null`
+prints as `null` and counts as 0 in arithmetic. In C#, it prints as nothing,
+makes arithmetic `null`, and makes comparisons false.
+
+C# has no truthiness. TypeScript that tests a dynamic value with `if (x)` is
+therefore translated to C# through the same inference, rather than as
+`dynamic`. `grandc --show-plan` prints the steps taken. A warning names each
+declaration and the type it was given.
+
+Reported as errors when the target lacks dynamic values:
+
+- A dynamic variable that is never given a value
+- A field or method used on a value that may hold unrelated classes, or a
+  number or string
+- An operator that no type the value may hold supports, such as `&` or `-` on
+  a string
+
+Not preserved:
+
+- Members of dynamic values are found by name. `s.length` on a TypeScript
+  string stays `.length` in C#, where it is `.Length`.
+- C# finds members of a `dynamic` value at run time, so it can only reach
+  members that are public from the calling code.
+- A tagged class's `asX()` cannot throw, since grand has no way to throw.
+  Using a value as a type it does not hold is not detected; a warning says
+  where this could happen.
+
+## Features and lowerings
+
+A *feature* is something a grand program can use that some languages lack.
+Each language lists the features it supports in its `TargetProfile`. A
+*lowering* is a rewrite of grand IR that removes some features, and may add
+others. Before a program is printed, the planner:
+
+1. detects which features the program uses;
+2. finds the cheapest sequence of lowerings that leaves only features the
+   target supports. This is a shortest-path search over sets of features;
+3. applies the first lowering to a copy of the program, then detects the
+   features again and plans from there. A lowering that does not apply to the
+   program is skipped and another path is tried. If no path exists, every
+   unsupported feature is reported as an error.
+
+`grandc --features` prints this table:
+
+| Feature | Java | C# | TypeScript | Removed by |
+|---|---|---|---|---|
+| `classes` | yes | yes | yes | |
+| `dynamic-type` | | yes | yes | `infer-dynamic-types` |
+| `dynamic-truthiness` | | | yes | `infer-dynamic-types` |
+| `union-types` | | | | `union-to-tagged-class` |
+| `function-overloads` | yes | yes | | `rename-overloads` |
+| `constructor-overloads` | yes | yes | | none, so an error |
+| `top-level-statements` | | | yes | `top-level-to-main` |
+| `unreachable-code` | | | | `remove-unreachable-code` |
+| `discarded-expressions` | | | | `remove-discarded-expressions` |
+| `local-shadowing` | | | yes | `rename-shadowed-locals` |
+| `shared-member-names` | yes | | | `rename-shared-member-names` |
+
+`local-shadowing` is a local declared in a nested block with the name of a
+local of an enclosing block. `shared-member-names` is a field and a method of
+one class with the same name.
+
+A language's profile has two other kinds of entries, which are not features:
+
+- **Naming**: reserved words, how to escape them, and whether functions live
+  in a class that shares their namespace.
+- **Meaning**: how bools and `null` print, whether `null` counts as 0 in
+  arithmetic, whether numbers are doubles, and when field initialisers run.
+  These are used both ways. As a target, a difference from the source produces
+  a warning. As a source, they define what typed code must do in place of a
+  dynamic operation.
+
+For example, a TypeScript variable that holds both numbers and strings reaches
+Java through `infer-dynamic-types` (dynamic-type → union-types) and then
+`union-to-tagged-class` (union-types → classes).
+
+To add a feature:
+
+1. Add it to `enum class Feature` in `include/grand/Features/Feature.h`.
+2. Give it a row in `allFeatures()` in `lib/Features/Features.cpp`, with a
+   detector and, optionally, a function that reports located errors when
+   nothing can remove it.
+3. Add it to the `features` of each language that supports it, in
+   `languages/<language>/<Language>Plugin.cpp`.
+
+To add a lowering, write a function that returns a `Lowering` in a new file in
+`lib/Lowerings/`. Give it the features it removes, the features it may add, a
+cost and the rewrite. Then list it in `allLowerings()` in
+`lib/Lowerings/Registry.cpp`. A rewrite that does not apply to a program
+returns failure without reporting an error, and the planner tries another
+path.
+
 ## Calling translated code
 
 Programs are driven by separate code that calls their functions, so emitted
@@ -157,6 +279,8 @@ method that share a name (Java allows this, C# and TypeScript do not).
 | Field initialisers and the base constructor | C# runs a derived class's field initialisers before the base constructor; Java and TypeScript run them after. Warned about when a base constructor calls a method |
 | TypeScript `as` | Unchecked in TypeScript, checked when translated. Casts into TypeScript go through a generated `checkedCast` helper, which throws like Java and C# |
 | Comments | Dropped |
+| Dynamic values translated to Java | Given the type inferred from their uses. See [Dynamic values](#dynamic-values-typescript-any-c-dynamic) |
+| A dynamic value that holds a bool, printed in C# from TypeScript or the reverse | Prints `True` in C# and `true` in TypeScript, with a warning |
 
 C# prints booleans as `True`/`False`. That text is preserved: translated code
 prints what the source would have printed, using a small ternary if needed.
@@ -198,7 +322,9 @@ name they have in their source language.
 |---|---|
 | `include/grand/Dialect/Grand.td` | The dialect's types and ops |
 | `include/grand/Import`, `lib/Import` | Importer shared by the C-style grammars |
-| `lib/Passes/Legalize.cpp` | Target passes: unreachable code, discarded expressions, naming |
+| `include/grand/Features`, `lib/Features` | The feature table, its detectors, and the planner |
+| `include/grand/Lowerings`, `lib/Lowerings` | One lowering per file, the registry, and shared IR helpers |
+| `lib/Passes/Legalize.cpp` | Naming for the target, and warnings about differences in meaning |
 | `include/grand/Emit`, `lib/Emit` | Emitter shared by curly-brace languages |
 | `languages/<language>/` | One importer and plugin per language |
 | `tools/grandc` | Command-line tool |
@@ -209,10 +335,13 @@ name they have in their source language.
 1. Add `languages/<name>/` with an importer and a `LanguagePlugin` that provides
    a `TargetProfile` and an emitter. C-style languages can subclass
    `CStyleImporter` and `CLikeEmitter`; others implement the plugin directly.
+   The profile's `features` lists what the language can print; the planner
+   lowers everything else before the emitter sees it.
 2. List the plugin in `languages/Languages.cpp` and the sources in
    `languages/CMakeLists.txt`.
 3. Add the language to `RUNNERS` and `LANGUAGES` in `tests/e2e/run_e2e.py`, and
    a `Prog.<ext>` to each program in `tests/programs`.
 
-Later features with no meaning in the core belong in extension dialects beside
-`grand`, so target passes can decide per language how to lower or reject them.
+A new language construct gets a feature, the ops that express it, an
+emitter for each language that supports it, and lowerings for those that do
+not.

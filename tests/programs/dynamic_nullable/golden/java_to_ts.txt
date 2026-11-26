@@ -1,0 +1,32 @@
+export let hasBest = false;
+export let best = 0;
+
+export function consider(value: number): void {
+    if (!hasBest || value > best) {
+        best = value;
+        hasBest = true;
+    }
+}
+
+export function describe(found: boolean, value: number): string {
+    if (!found) {
+        return "nothing";
+    }
+    return "found " + value;
+}
+
+export function run(): void {
+    console.log(describe(hasBest, best));
+    consider(3);
+    consider(9);
+    consider(4);
+    console.log(describe(hasBest, best));
+    console.log(best + 1);
+    let note = "";
+    if (note === "") {
+        console.log("no note yet");
+    }
+    note = "ready";
+    console.log(note + "!");
+    console.log("still empty");
+}

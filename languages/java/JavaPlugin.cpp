@@ -3,6 +3,8 @@
 #include "grand/Core/Transpiler.h"
 #include "grand/Emit/CLikeEmitter.h"
 
+#include "llvm/Support/ErrorHandling.h"
+
 using namespace mlir;
 using namespace grand;
 
@@ -13,6 +15,8 @@ protected:
   std::string nativeBoolStyle() const override { return "lower"; }
 
   std::string typeName(Type type) override {
+    if (isa<AnyType, UnionType>(type))
+      llvm::report_fatal_error("Java has no dynamic or union types; the planner removes them");
     if (isa<ClassType>(type))
       return classNameOf(type);
     if (isa<IntType>(type))
@@ -136,8 +140,9 @@ protected:
 
 TargetProfile makeProfile() {
   TargetProfile profile;
+  profile.features = {Feature::Classes, Feature::FunctionOverloads,
+                      Feature::ConstructorOverloads, Feature::SharedMemberNames};
   profile.wrapsInClass = true;
-  profile.separateFieldAndMethodNames = true;
   profile.reservedWords = {
       "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const",
       "continue", "default", "do", "double", "else", "enum", "extends", "false", "final",

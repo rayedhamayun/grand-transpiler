@@ -1,6 +1,7 @@
 #include "grand/Core/Transpiler.h"
 
 #include "grand/Dialect/GrandDialect.h"
+#include "grand/Lowerings/IRHelpers.h"
 
 #include "mlir/IR/Builders.h"
 #include "llvm/ADT/StringMap.h"
@@ -15,138 +16,28 @@ using namespace grand;
 
 namespace {
 
-// True if control never reaches the op after `op`.
-bool alwaysExits(Operation *op);
-
-bool blockAlwaysExits(Region &region) {
-  if (region.empty())
-    return false;
-  for (Operation &op : region.front())
-    if (alwaysExits(&op))
-      return true;
-  return false;
-}
-
-bool containsBreak(Region &region) {
-  bool found = false;
-  region.walk<WalkOrder::PreOrder>([&](Operation *op) {
-    if (isa<WhileOp, DoWhileOp, ForOp>(op))
-      return WalkResult::skip();
-    if (isa<BreakOp>(op)) {
-      found = true;
-      return WalkResult::interrupt();
-    }
-    return WalkResult::advance();
-  });
-  return found;
-}
-
-bool isLiteralTrue(Region &region) {
-  if (region.empty() || region.front().empty())
-    return false;
-  auto result = dyn_cast<RegionResultOp>(region.front().back());
-  if (!result)
-    return false;
-  auto literal = result.getValue().getDefiningOp<BoolLitOp>();
-  return literal && literal.getValue();
-}
-
-bool alwaysExits(Operation *op) {
-  if (isa<ReturnOp, BreakOp, ContinueOp>(op))
-    return true;
-  if (auto ifOp = dyn_cast<IfOp>(op))
-    return blockAlwaysExits(ifOp.getThenRegion()) && blockAlwaysExits(ifOp.getElseRegion());
-  if (auto loop = dyn_cast<WhileOp>(op))
-    return isLiteralTrue(loop.getCondRegion()) && !containsBreak(loop.getBodyRegion());
-  if (auto forOp = dyn_cast<ForOp>(op)) {
-    ForLoopOp loop = forOp.getLoop();
-    bool forever = loop.getCondRegion().empty() || loop.getCondRegion().front().empty() ||
-                   isLiteralTrue(loop.getCondRegion());
-    return forever && !containsBreak(loop.getBodyRegion());
-  }
-  return false;
-}
-
-// Java rejects statements after a jump, and the others warn.
-void removeUnreachableCode(ModuleOp module) {
-  module.walk([](Block *block) {
-    Operation *firstDead = nullptr;
-    for (Operation &op : *block)
-      if (alwaysExits(&op)) {
-        firstDead = op.getNextNode();
-        break;
-      }
-    while (firstDead) {
-      Operation *next = firstDead->getNextNode();
-      firstDead->dropAllUses();
-      firstDead->erase();
-      firstDead = next;
-    }
-  });
-}
-
-bool isDiscardable(Operation *op) {
-  return isa<AddOp, SubOp, MulOp, DivOp, RemOp, NegOp, BitAndOp, BitOrOp, BitXorOp, BitNotOp,
-             ShlOp, ShrOp, UShrOp, CmpOp, NotOp, IntLitOp, BoolLitOp, StrLitOp, StrConcatOp,
-             StrLenOp, StrEqOp, ToStringOp, LoadOp, GlobalRefOp, ThisOp, NullLitOp,
-             FieldRefOp, UpcastOp, InstanceOfOp>(op);
-}
-
-// `a + b;` is legal in TypeScript but not Java or C#. Operands that have side
-// effects stay behind as statements.
-void removeDiscardedExpressions(ModuleOp module) {
-  bool changed = true;
-  while (changed) {
-    changed = false;
-    SmallVector<Operation *> dead;
-    module.walk([&](Operation *op) {
-      if (isDiscardable(op) && op->use_empty())
-        dead.push_back(op);
-    });
-    for (Operation *op : dead) {
-      op->erase();
-      changed = true;
-    }
-  }
-}
-
 std::string legalName(const std::string &name, const TargetProfile &target) {
   if (!target.reservedWords.count(name))
     return name;
   return target.reservedEscapePrefix.empty() ? name + "_" : target.reservedEscapePrefix + name;
 }
 
-std::string uniqueName(const std::string &base, const std::set<std::string> &taken) {
-  if (!taken.count(base))
-    return base;
-  for (unsigned i = 2;; ++i) {
-    std::string candidate = base + "_" + std::to_string(i);
-    if (!taken.count(candidate))
-      return candidate;
-  }
-}
-
-std::string typeSuffix(Type type) {
-  if (isa<IntType>(type))
-    return "Int";
-  if (isa<BoolType>(type))
-    return "Bool";
-  if (auto cls = dyn_cast<ClassType>(type))
-    return cls.getClassName().str();
-  return "String";
-}
-
-// Assigns names to locals. `visible` holds every enclosing name.
-void nameLocals(Block &block, std::set<std::string> visible, const TargetProfile &target);
+// Assigns names to locals. `visible` holds every enclosing name. Where the
+// target forbids shadowing, rename-shadowed-locals has already renamed
+// clashing locals; this only resolves clashes that escaping reserved words
+// creates.
+void nameLocals(Block &block, std::set<std::string> visible, const TargetProfile &target,
+                bool shadowing);
 
 void nameRegions(Operation &op, const std::set<std::string> &visible,
-                 const TargetProfile &target) {
+                 const TargetProfile &target, bool shadowing) {
   for (Region &region : op.getRegions())
     if (!region.empty())
-      nameLocals(region.front(), visible, target);
+      nameLocals(region.front(), visible, target, shadowing);
 }
 
-void nameLocals(Block &block, std::set<std::string> visible, const TargetProfile &target) {
+void nameLocals(Block &block, std::set<std::string> visible, const TargetProfile &target,
+                bool shadowing) {
   std::set<std::string> declaredHere;
   // C# also rejects an inner name that a later outer declaration reuses.
   std::set<std::string> inBlock;
@@ -156,43 +47,20 @@ void nameLocals(Block &block, std::set<std::string> visible, const TargetProfile
   for (Operation &op : block) {
     if (auto var = dyn_cast<VarOp>(op)) {
       std::string name = legalName(var.getName().str(), target);
-      const std::set<std::string> &taken = target.allowsLocalShadowing ? declaredHere : visible;
+      const std::set<std::string> &taken = shadowing ? declaredHere : visible;
       name = uniqueName(name, taken);
       var->setAttr(kEmitNameAttr, StringAttr::get(op.getContext(), name));
       visible.insert(name);
       declaredHere.insert(name);
     }
-    if (target.allowsLocalShadowing) {
-      nameRegions(op, visible, target);
+    if (shadowing) {
+      nameRegions(op, visible, target, shadowing);
     } else {
       std::set<std::string> nested = visible;
       nested.insert(inBlock.begin(), inBlock.end());
-      nameRegions(op, nested, target);
+      nameRegions(op, nested, target, shadowing);
     }
   }
-}
-
-std::string sourceNameOf(FuncOp func) {
-  return func.getSourceName() ? func.getSourceName()->str() : func.getSymName().str();
-}
-
-bool isPrivate(Operation *op) {
-  auto access = op->getAttrOfType<StringAttr>("access");
-  return access && access.getValue() == "private";
-}
-
-// The nearest base class method that `func` overrides: the same name and
-// parameter types, and neither static nor private.
-FuncOp overriddenMethod(ClassOp cls, FuncOp func) {
-  if (func.getCtor() || func.getIsStatic() || isPrivate(func))
-    return nullptr;
-  for (ClassOp base = cls.getBaseClass(); base; base = base.getBaseClass())
-    for (FuncOp candidate : base.getOps<FuncOp>())
-      if (!candidate.getCtor() && !candidate.getIsStatic() && !isPrivate(candidate) &&
-          sourceNameOf(candidate) == sourceNameOf(func) &&
-          candidate.getArgumentTypes() == func.getArgumentTypes())
-        return candidate;
-  return nullptr;
 }
 
 void markOverrides(ModuleOp module) {
@@ -242,9 +110,12 @@ void assignMemberNames(ClassOp cls, const std::string &className, const TargetPr
   fieldNames.insert("constructor");
   fieldNames.insert(inherited.fields.begin(), inherited.fields.end());
   std::set<std::string> methodNames = fieldNames;
+  // Java keeps fields and methods apart; elsewhere rename-shared-member-names
+  // has already separated them, and this resolves what escaping creates.
+  bool shared = target.features.contains(Feature::SharedMemberNames);
   for (const auto &method : inherited.methods) {
     methodNames.insert(method.second);
-    if (!target.separateFieldAndMethodNames)
+    if (!shared)
       fieldNames.insert(method.second);
   }
   auto rename = [&](Operation *op, const std::string &source, const std::string &name,
@@ -264,11 +135,9 @@ void assignMemberNames(ClassOp cls, const std::string &className, const TargetPr
     std::string source = global.getSymName().str();
     rename(global, source, uniqueName(legalName(source, target), fieldNames), fieldNames);
   }
-  // Java keeps fields and methods apart; C# and TypeScript do not.
-  if (!target.separateFieldAndMethodNames)
+  if (!shared)
     methodNames.insert(fieldNames.begin(), fieldNames.end());
 
-  // Overloads share a name when the target has overloads.
   std::map<std::string, std::string> overloadNames = inherited.methods;
   for (FuncOp func : cls.getOps<FuncOp>()) {
     if (func.getCtor())
@@ -278,20 +147,15 @@ void assignMemberNames(ClassOp cls, const std::string &className, const TargetPr
       rename(func, source, cast<StringAttr>(base->getAttr(kEmitNameAttr)).str(), methodNames);
       continue;
     }
+    // Overloads share a name. Where the target has none, rename-overloads has
+    // already given each its own.
     auto previous = overloadNames.find(source);
-    if (previous != overloadNames.end() && target.allowsOverloads) {
+    if (previous != overloadNames.end()) {
       rename(func, source, previous->second, methodNames);
       continue;
     }
-    std::string name = legalName(source, target);
-    if (previous != overloadNames.end()) {
-      name = source;
-      for (Type type : func.getArgumentTypes())
-        name += typeSuffix(type);
-    }
-    name = uniqueName(name, methodNames);
-    if (previous == overloadNames.end())
-      overloadNames[source] = name;
+    std::string name = uniqueName(legalName(source, target), methodNames);
+    overloadNames[source] = name;
     rename(func, source, name, methodNames);
   }
 }
@@ -331,58 +195,42 @@ void assignNames(ModuleOp module, const TargetProfile &target, Diagnostics &diag
     rename(global, source, legalName(source, target));
   }
 
-  // Overloads share a name in their source, so they stay together when the
-  // target has overloads. Entry functions are named by the emitter.
-  llvm::StringMap<unsigned> seen;
-  for (FuncOp func : module.getOps<FuncOp>()) {
-    if (func.getEntry())
-      continue;
-    std::string source =
-        func.getSourceName() ? func.getSourceName()->str() : func.getSymName().str();
-    std::string name = legalName(source, target);
-    bool overload = seen[source]++ != 0;
-    if (overload && !target.allowsOverloads) {
-      name = source;
-      for (Type type : func.getArgumentTypes())
-        name += typeSuffix(type);
-      name = uniqueName(name, taken);
-    }
-    rename(func, source, name);
-  }
+  // Overloads share their source name, so they stay together. Entry
+  // functions are named by the emitter.
+  for (FuncOp func : module.getOps<FuncOp>())
+    if (!func.getEntry())
+      rename(func, sourceNameOf(func), legalName(sourceNameOf(func), target));
 
   // The merged class shares the wrapper with the module's functions and globals.
   for (ClassOp cls : classesBaseFirst(module))
     assignMemberNames(cls, cast<StringAttr>(cls->getAttr(kEmitNameAttr)).str(), target,
                       diagnostics, cls == merged ? taken : std::set<std::string>());
 
+  bool shadowing = target.features.contains(Feature::LocalShadowing);
   for (ClassOp cls : module.getOps<ClassOp>())
     for (FuncOp func : cls.getOps<FuncOp>())
       if (!func.getBody().empty())
-        nameLocals(func.getBody().front(), {}, target);
+        nameLocals(func.getBody().front(), {}, target, shadowing);
 
+  // A target that runs top-level statements prints the entry body beside the
+  // module's declarations, so it shares their scope and may not shadow them.
+  bool topLevel = target.features.contains(Feature::TopLevelStatements);
   for (FuncOp func : module.getOps<FuncOp>()) {
     if (func.getBody().empty())
       continue;
-    std::set<std::string> visible;
-    // A top-level entry body shares its scope with the module's declarations.
-    if (func.getEntry() && target.entryIsTopLevel)
-      visible = taken;
-    if (func.getEntry() && target.entryIsTopLevel) {
-      TargetProfile strict = target;
-      strict.allowsLocalShadowing = false;
-      nameLocals(func.getBody().front(), visible, strict);
-    } else {
-      nameLocals(func.getBody().front(), visible, target);
-    }
+    if (func.getEntry() && topLevel)
+      nameLocals(func.getBody().front(), taken, target, /*shadowing=*/false);
+    else
+      nameLocals(func.getBody().front(), {}, target, shadowing);
   }
 }
 
 void warnAboutIntegerModel(ModuleOp module, const TargetProfile &target,
                            Diagnostics &diagnostics) {
-  auto source = module->getAttrOfType<StringAttr>(kSourceLanguageAttr);
+  const TargetProfile *source = sourceProfile(module);
   if (!source)
     return;
-  bool sourceIsDoubles = source.getValue() == "typescript";
+  bool sourceIsDoubles = source->numbersAreDoubles;
   if (sourceIsDoubles == target.numbersAreDoubles)
     return;
   bool hasArithmetic = false;
@@ -404,9 +252,8 @@ void warnAboutIntegerModel(ModuleOp module, const TargetProfile &target,
 // method could see the difference.
 void warnAboutInitialisationOrder(ModuleOp module, const TargetProfile &target,
                                   Diagnostics &diagnostics) {
-  auto source = module->getAttrOfType<StringAttr>(kSourceLanguageAttr);
-  bool sourceFirst = source && source.getValue() == "csharp";
-  if (!source || sourceFirst == target.fieldInitBeforeBase)
+  const TargetProfile *source = sourceProfile(module);
+  if (!source || source->fieldInitBeforeBase == target.fieldInitBeforeBase)
     return;
   for (ClassOp cls : module.getOps<ClassOp>()) {
     bool initialises = false;
@@ -427,44 +274,29 @@ void warnAboutInitialisationOrder(ModuleOp module, const TargetProfile &target,
   }
 }
 
-// A language without overloads, such as TypeScript, has one constructor per
-// class. Merging several into one is not attempted.
-void rejectConstructorOverloads(ModuleOp module, const TargetProfile &target,
-                                Diagnostics &diagnostics) {
-  if (target.allowsOverloads)
-    return;
-  for (ClassOp cls : module.getOps<ClassOp>()) {
-    unsigned count = 0;
-    for (FuncOp func : cls.getOps<FuncOp>())
-      count += func.getCtor() ? 1 : 0;
-    if (count < 2)
-      continue;
-    unsigned line = 0, column = 0;
-    if (auto location = dyn_cast<FileLineColLoc>(cls.getLoc())) {
-      line = location.getLine();
-      column = location.getColumn();
-    }
-    diagnostics.error("class '" + cls.getSymName().str() + "' has " + std::to_string(count) +
-                          " constructors, but the target language allows only one per class",
-                      line, column);
-  }
+// A dynamic value converted to text prints a bool as the target spells it,
+// which may not be how the source spelled it.
+void warnAboutDynamicText(ModuleOp module, const TargetProfile &target,
+                          Diagnostics &diagnostics) {
+  module.walk([&](ToStringOp op) {
+    auto style = op.getBoolStyle();
+    if (!isa<AnyType>(op.getValue().getType()) || !style || *style == target.boolTextStyle)
+      return WalkResult::advance();
+    diagnostics.warning(std::string("dynamic values converted to text print a bool as ") +
+                        (target.boolTextStyle == "pascal" ? "True" : "true") +
+                        " in the target language but as " +
+                        (*style == "pascal" ? "True" : "true") + " in the source");
+    return WalkResult::interrupt();
+  });
 }
 
 } // namespace
 
 void grand::legalizeForTarget(ModuleOp module, const TargetProfile &target,
                               Diagnostics &diagnostics, const EmitOptions &options) {
-  rejectConstructorOverloads(module, target, diagnostics);
-  removeUnreachableCode(module);
-  removeDiscardedExpressions(module);
   warnAboutIntegerModel(module, target, diagnostics);
   warnAboutInitialisationOrder(module, target, diagnostics);
+  warnAboutDynamicText(module, target, diagnostics);
   markOverrides(module);
   assignNames(module, target, diagnostics, wrapperClassName(module, options));
-
-  module.walk([&](FuncOp func) {
-    if (func.getEntry() && func->hasAttr(kTopLevelAttr) && !target.entryIsTopLevel)
-      diagnostics.warning("top-level statements became a main function; a driver must call "
-                          "it for them to run");
-  });
 }

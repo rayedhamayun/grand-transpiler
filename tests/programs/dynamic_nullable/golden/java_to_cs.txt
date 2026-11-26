@@ -1,0 +1,43 @@
+using System;
+
+public class Prog
+{
+    public static bool hasBest = false;
+    public static int best = 0;
+
+    public static void consider(int value)
+    {
+        if (!hasBest || value > best)
+        {
+            best = value;
+            hasBest = true;
+        }
+    }
+
+    public static string describe(bool found, int value)
+    {
+        if (!found)
+        {
+            return "nothing";
+        }
+        return "found " + value;
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(describe(hasBest, best));
+        consider(3);
+        consider(9);
+        consider(4);
+        Console.WriteLine(describe(hasBest, best));
+        Console.WriteLine(best + 1);
+        string note = "";
+        if (note == "")
+        {
+            Console.WriteLine("no note yet");
+        }
+        note = "ready";
+        Console.WriteLine(note + "!");
+        Console.WriteLine("still empty");
+    }
+}

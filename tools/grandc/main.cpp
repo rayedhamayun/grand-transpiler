@@ -3,9 +3,13 @@
 //   grandc input.java --to typescript -o output.ts
 //   grandc input.java --emit-ir -o output.mlir
 //   grandc input.mlir --to csharp
+//   grandc input.ts --to java --show-plan
+//   grandc --features
 
 #include "grand/Core/Transpiler.h"
+#include "grand/Features/Lowering.h"
 
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -15,11 +19,47 @@ using namespace grand;
 
 static void usage() {
   std::cerr << "usage: grandc <input> (--to <language> | --emit-ir) [-o <output>] "
-               "[--class <name>]\n";
+               "[--class <name>] [--show-plan]\n";
+  std::cerr << "       grandc --features\n";
   std::cerr << "languages:";
   for (const LanguagePlugin *language : allLanguages())
     std::cerr << " " << language->name();
   std::cerr << "\n";
+}
+
+// Which features each language supports, and the lowerings that remove them.
+static void printFeatures() {
+  size_t width = std::string("feature").size();
+  for (const FeatureInfo &info : allFeatures())
+    width = std::max(width, std::string(info.name).size());
+  auto pad = [](const std::string &text, size_t size) {
+    return text + std::string(size > text.size() ? size - text.size() : 0, ' ');
+  };
+  std::cout << pad("feature", width);
+  for (const LanguagePlugin *language : allLanguages())
+    std::cout << "  " << language->name();
+  std::cout << "  removed by\n";
+  for (const FeatureInfo &info : allFeatures()) {
+    std::cout << pad(info.name, width);
+    for (const LanguagePlugin *language : allLanguages())
+      std::cout << "  "
+                << pad(language->profile().features.contains(info.id) ? "yes" : "-",
+                       language->name().size());
+    std::string removers;
+    for (const Lowering &lowering : allLowerings())
+      if (lowering.removes.contains(info.id))
+        removers += (removers.empty() ? "" : ", ") + lowering.name;
+    std::cout << "  " << (removers.empty() ? "-" : removers) << "\n";
+  }
+}
+
+static void printPlan(const PlanTrace &trace, const std::string &target) {
+  std::cerr << "features used: " << featureNames(trace.detected) << "\n";
+  std::cerr << "not supported by " << target << ": " << featureNames(trace.unsupported) << "\n";
+  unsigned step = 0;
+  for (const PlanStep &applied : trace.steps)
+    std::cerr << ++step << ". " << applied.lowering << ": " << featureNames(applied.before)
+              << " -> " << featureNames(applied.after) << "\n";
 }
 
 static std::string extensionOf(const std::string &path) {
@@ -35,7 +75,7 @@ static std::string stemOf(const std::string &path) {
 
 int main(int argc, char **argv) {
   std::string input, output, targetName, className;
-  bool emitIR = false;
+  bool emitIR = false, showPlan = false;
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
     auto next = [&]() -> std::string {
@@ -53,6 +93,12 @@ int main(int argc, char **argv) {
       className = next();
     else if (arg == "--emit-ir")
       emitIR = true;
+    else if (arg == "--show-plan")
+      showPlan = true;
+    else if (arg == "--features") {
+      printFeatures();
+      return 0;
+    }
     else if (input.empty())
       input = arg;
     else {
@@ -94,6 +140,7 @@ int main(int argc, char **argv) {
 
   Diagnostics diagnostics;
   std::string result;
+  PlanTrace trace;
   if (emitIR) {
     if (!from) {
       std::cerr << "grandc: input is already IR\n";
@@ -101,7 +148,7 @@ int main(int argc, char **argv) {
     }
     result = importToIR(buffer.str(), input, *from, diagnostics);
   } else if (!from) {
-    result = emitFromIR(buffer.str(), *to, options, diagnostics);
+    result = emitFromIR(buffer.str(), *to, options, diagnostics, &trace);
   } else {
     TranspileRequest request;
     request.source = buffer.str();
@@ -109,8 +156,11 @@ int main(int argc, char **argv) {
     request.from = from;
     request.to = to;
     request.options = options;
+    request.planTrace = &trace;
     result = transpile(request, diagnostics);
   }
+  if (showPlan && to)
+    printPlan(trace, to->name());
 
   for (const Diagnostic &diagnostic : diagnostics.all())
     std::cerr << diagnostic.format(input) << "\n";
