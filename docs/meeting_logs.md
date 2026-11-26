@@ -86,3 +86,7 @@ Summary of Krzysztof Czarnecki's comments:
 - Discussed architecture:
     - Idea 1: we have N passes before conversion into the grand dialect (which may be feature flagged to add/remove features), then conversion into grand, then conversion out of grand. grand supports all features, but only uses whichever exist in the output language (all other features that may be in the input are expected to be stripped away by pre-transpilation passes). Afterwards, can do some post-transpilation passes (e.g., LLM passes for quality.)
     - Idea 2: grand itself has the various feature flags and supports e.g, stripping dynamic types as common operations for languages that may not support certain features.
+
+## Meeting 13 - November 26, 2026 (4:15 pm)
+
+
