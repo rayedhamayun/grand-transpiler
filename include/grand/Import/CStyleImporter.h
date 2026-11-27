@@ -2,6 +2,7 @@
 #define GRAND_IMPORT_CSTYLEIMPORTER_H
 
 #include "grand/Core/Diagnostics.h"
+#include "grand/Core/LanguagePlugin.h"
 #include "grand/Dialect/GrandDialect.h"
 
 #include "mlir/IR/Builders.h"
@@ -19,6 +20,9 @@
 #include <vector>
 
 namespace grand {
+
+// Parses `source` with `language` and reports syntax errors and identifiers.
+SourceCheck checkSourceText(const TSLanguage *language, const std::string &source);
 
 // Thrown to abandon the current statement after reporting an error.
 struct ImportFailure {};

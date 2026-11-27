@@ -347,3 +347,7 @@ OwningOpRef<ModuleOp> grand::importJava(const std::string &source, const std::st
   importer.setProgramClass(options.programClass);
   return importer.run(tree_sitter_java(), "java");
 }
+
+SourceCheck grand::checkJava(const std::string &source) {
+  return checkSourceText(tree_sitter_java(), source);
+}

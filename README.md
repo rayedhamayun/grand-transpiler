@@ -17,7 +17,7 @@ the target language supports; see [Features and lowerings](#features-and-lowerin
 The project is C++17 and builds in an MSYS2 UCRT64 environment:
 
 ```sh
-pacman -S --needed mingw-w64-ucrt-x86_64-{clang,lld,mlir,llvm,cmake,ninja,gtest}
+pacman -S --needed mingw-w64-ucrt-x86_64-{clang,lld,mlir,llvm,cmake,ninja,gtest,curl}
 cmake --preset default    # downloads the grammars on first run
 cmake --build --preset default
 ```
@@ -240,6 +240,44 @@ cost and the rewrite. Then list it in `allLowerings()` in
 returns failure without reporting an error, and the planner tries another
 path.
 
+## LLM pass
+
+`--llm-pass` adds one step after translation. It asks Claude to rewrite the
+printed program as a developer of the target language would write it, for
+example replacing a generated `NullableInt` with `Integer`, or removing
+redundant temporaries.
+
+```sh
+export ANTHROPIC_API_KEY=...   # or ANTHROPIC_AUTH_TOKEN
+build/tools/grandc/grandc input.ts --to java --class Prog --llm-pass -o Prog.java
+build/tools/grandc/grandc input.ts --to java --llm-pass --llm-model claude-sonnet-5-5 --llm-effort medium
+```
+
+It runs one rewrite (`IdiomPassOptions::cycles`). The model is
+`claude-opus-5-5` at effort `high` unless the flags say otherwise. The request
+uses structured outputs, so the reply is the whole file plus a list of the
+changes made. If the model declines, a server-side fallback retries the request
+on another model.
+
+The rewrite is kept only if two deterministic checks pass:
+
+- It parses with the target's tree-sitter grammar.
+- It still has every name that drivers call: the functions, globals, classes
+  and public members that the source program also declares, and the program
+  class and its entry point. Helpers the translator generated, such as
+  `IntOrString`, are not required, so the model may replace them.
+
+Otherwise, or if the call fails (no credentials, a network error, a refusal, a
+reply cut off at `max_tokens`), the translation is printed unchanged, with a
+warning saying why. Each change the model reports is printed as a warning.
+
+The checks do not prove that behaviour is unchanged. The prompt requires it,
+but run the program, or `tests/e2e/run_e2e.py`, before relying on a rewrite.
+Each run costs one API request, and its output can differ from run to run.
+
+The pass is in `lib/Post`. It depends only on the `LlmClient` interface, so
+tests use a fake client and need no network.
+
 ## Calling translated code
 
 Programs are driven by separate code that calls their functions, so emitted
@@ -326,6 +364,7 @@ name they have in their source language.
 | `include/grand/Lowerings`, `lib/Lowerings` | One lowering per file, the registry, and shared IR helpers |
 | `lib/Passes/Legalize.cpp` | Naming for the target, and warnings about differences in meaning |
 | `include/grand/Emit`, `lib/Emit` | Emitter shared by curly-brace languages |
+| `include/grand/Post`, `lib/Post` | The LLM pass after translation and its Claude API client |
 | `languages/<language>/` | One importer and plugin per language |
 | `tools/grandc` | Command-line tool |
 | `third_party` | Vendored tree-sitter core; grammars are fetched at pinned commits |

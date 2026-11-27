@@ -197,6 +197,8 @@ public:
                                      const ImportOptions &options) const override {
     return importCSharp(source, fileName, context, diagnostics, options);
   }
+  std::string displayName() const override { return "C#"; }
+  SourceCheck checkSource(const std::string &source) const override { return checkCSharp(source); }
   std::string emit(ModuleOp module, const EmitOptions &options) const override {
     return CSharpEmitter().emit(module, options);
   }

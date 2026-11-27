@@ -439,3 +439,7 @@ OwningOpRef<ModuleOp> grand::importTypeScript(const std::string &source,
   importer.setProgramClass(options.programClass);
   return importer.run(tree_sitter_typescript(), "typescript");
 }
+
+SourceCheck grand::checkTypeScript(const std::string &source) {
+  return checkSourceText(tree_sitter_typescript(), source);
+}

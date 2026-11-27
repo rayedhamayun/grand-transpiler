@@ -4,10 +4,12 @@
 //   grandc input.java --emit-ir -o output.mlir
 //   grandc input.mlir --to csharp
 //   grandc input.ts --to java --show-plan
+//   grandc input.ts --to java --llm-pass     (then improve idioms with Claude)
 //   grandc --features
 
 #include "grand/Core/Transpiler.h"
 #include "grand/Features/Lowering.h"
+#include "grand/Post/IdiomPass.h"
 
 #include <algorithm>
 #include <fstream>
@@ -19,7 +21,8 @@ using namespace grand;
 
 static void usage() {
   std::cerr << "usage: grandc <input> (--to <language> | --emit-ir) [-o <output>] "
-               "[--class <name>] [--show-plan]\n";
+               "[--class <name>] [--show-plan]\n"
+               "              [--llm-pass [--llm-model <id>] [--llm-effort <level>]]\n";
   std::cerr << "       grandc --features\n";
   std::cerr << "languages:";
   for (const LanguagePlugin *language : allLanguages())
@@ -75,7 +78,8 @@ static std::string stemOf(const std::string &path) {
 
 int main(int argc, char **argv) {
   std::string input, output, targetName, className;
-  bool emitIR = false, showPlan = false;
+  bool emitIR = false, showPlan = false, llmPass = false;
+  IdiomPassOptions llmOptions;
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
     auto next = [&]() -> std::string {
@@ -95,6 +99,12 @@ int main(int argc, char **argv) {
       emitIR = true;
     else if (arg == "--show-plan")
       showPlan = true;
+    else if (arg == "--llm-pass")
+      llmPass = true;
+    else if (arg == "--llm-model")
+      llmOptions.model = next();
+    else if (arg == "--llm-effort")
+      llmOptions.effort = next();
     else if (arg == "--features") {
       printFeatures();
       return 0;
@@ -161,6 +171,17 @@ int main(int argc, char **argv) {
   }
   if (showPlan && to)
     printPlan(trace, to->name());
+
+  // One cycle of the LLM pass after a successful translation. The names the
+  // source program declares tell it which ones drivers may call.
+  if (llmPass && to && !diagnostics.hasErrors()) {
+    std::set<std::string> sourceNames;
+    if (from)
+      sourceNames = publicNames(buffer.str(), *from, options.className);
+    auto client = createAnthropicClient();
+    result = improveIdioms(result, *to, options, *client, llmOptions, diagnostics,
+                           from ? &sourceNames : nullptr);
+  }
 
   for (const Diagnostic &diagnostic : diagnostics.all())
     std::cerr << diagnostic.format(input) << "\n";

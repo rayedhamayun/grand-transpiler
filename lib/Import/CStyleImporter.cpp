@@ -33,6 +33,36 @@ std::string CStyleImporter::text(TSNode node) const {
 
 std::string CStyleImporter::kind(TSNode node) { return ts_node_type(node); }
 
+SourceCheck grand::checkSourceText(const TSLanguage *language, const std::string &source) {
+  TSParser *parser = ts_parser_new();
+  ts_parser_set_language(parser, language);
+  TSTree *tree =
+      ts_parser_parse_string(parser, nullptr, source.data(), static_cast<uint32_t>(source.size()));
+  SourceCheck check;
+  check.parsed = true;
+  std::vector<TSNode> pending = {ts_tree_root_node(tree)};
+  while (!pending.empty()) {
+    TSNode node = pending.back();
+    pending.pop_back();
+    if (check.parsed && (ts_node_is_error(node) || ts_node_is_missing(node))) {
+      TSPoint point = ts_node_start_point(node);
+      check.parsed = false;
+      check.line = point.row + 1;
+      check.column = point.column + 1;
+    }
+    uint32_t count = ts_node_child_count(node);
+    if (count == 0 && ts_node_is_named(node) &&
+        std::string(ts_node_type(node)).find("identifier") != std::string::npos)
+      check.identifiers.insert(source.substr(ts_node_start_byte(node),
+                                             ts_node_end_byte(node) - ts_node_start_byte(node)));
+    for (uint32_t i = 0; i < count; ++i)
+      pending.push_back(ts_node_child(node, i));
+  }
+  ts_tree_delete(tree);
+  ts_parser_delete(parser);
+  return check;
+}
+
 TSNode CStyleImporter::field(TSNode node, const char *name) {
   return ts_node_child_by_field_name(node, name, static_cast<uint32_t>(std::strlen(name)));
 }

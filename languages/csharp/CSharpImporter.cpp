@@ -563,3 +563,7 @@ OwningOpRef<ModuleOp> grand::importCSharp(const std::string &source, const std::
   importer.setProgramClass(options.programClass);
   return importer.run(tree_sitter_c_sharp(), "csharp");
 }
+
+SourceCheck grand::checkCSharp(const std::string &source) {
+  return checkSourceText(tree_sitter_c_sharp(), source);
+}

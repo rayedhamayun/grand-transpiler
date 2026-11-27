@@ -27,6 +27,19 @@ include_directories(${PROJECT_SOURCE_DIR}/include ${PROJECT_BINARY_DIR}/include 
 separate_arguments(LLVM_DEFINITIONS_LIST NATIVE_COMMAND "${LLVM_DEFINITIONS}")
 add_definitions(${LLVM_DEFINITIONS_LIST})
 
+# Executables get the toolchain DLLs they need beside them, so they run
+# without MSYS2's bin directory on PATH.
+get_filename_component(GRAND_TOOLCHAIN_BIN "${CMAKE_CXX_COMPILER}" DIRECTORY)
+function(grand_copy_runtime_dlls target)
+  if(WIN32)
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -DEXECUTABLE=$<TARGET_FILE:${target}>
+              -DSEARCH_DIR=${GRAND_TOOLCHAIN_BIN}
+              -P ${PROJECT_SOURCE_DIR}/cmake/CopyRuntimeDlls.cmake
+      VERBATIM)
+  endif()
+endfunction()
+
 add_subdirectory(third_party)
 add_subdirectory(include/grand/Dialect)
 add_subdirectory(lib)

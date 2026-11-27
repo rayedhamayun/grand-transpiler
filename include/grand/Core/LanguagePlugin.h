@@ -55,6 +55,17 @@ struct ImportOptions {
   std::string programClass;
 };
 
+// Source text parsed without translating it.
+struct SourceCheck {
+  // False if the text has a syntax error; `line` and `column` locate the first.
+  bool parsed = false;
+  unsigned line = 0;
+  unsigned column = 0;
+  // Every identifier in the text: names of variables, functions, types and
+  // members, declared or used.
+  std::set<std::string> identifiers;
+};
+
 struct EmitOptions {
   // Name of the wrapping class for languages that need one.
   std::string className;
@@ -67,6 +78,8 @@ public:
   virtual ~LanguagePlugin() = default;
 
   virtual std::string name() const = 0;
+  // The name people use, such as "C#".
+  virtual std::string displayName() const = 0;
   virtual std::vector<std::string> extensions() const = 0;
   virtual const TargetProfile &profile() const = 0;
 
@@ -77,6 +90,10 @@ public:
                const ImportOptions &options) const = 0;
 
   virtual std::string emit(mlir::ModuleOp module, const EmitOptions &options) const = 0;
+
+  // Parses `source` with the language's grammar, without translating it, so
+  // code that grand cannot import can still be checked.
+  virtual SourceCheck checkSource(const std::string &source) const = 0;
 };
 
 const std::vector<const LanguagePlugin *> &allLanguages();

@@ -4,3 +4,4 @@ compile_commands.json
 .cache/
 node_modules/
 testing/results/*/*/
+.env

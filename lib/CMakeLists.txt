@@ -18,3 +18,10 @@ add_library(GrandCore STATIC
   Import/CStyleImporter.cpp)
 add_dependencies(GrandCore GrandIncGen)
 target_link_libraries(GrandCore PUBLIC GrandDialect tree-sitter)
+
+# The LLM pass after translation, which calls the Claude API over libcurl.
+find_package(CURL REQUIRED)
+add_library(GrandPost STATIC
+  Post/AnthropicClient.cpp
+  Post/IdiomPass.cpp)
+target_link_libraries(GrandPost PUBLIC GrandCore CURL::libcurl)

@@ -255,6 +255,8 @@ public:
                                      const ImportOptions &options) const override {
     return importTypeScript(source, fileName, context, diagnostics, options);
   }
+  std::string displayName() const override { return "TypeScript"; }
+  SourceCheck checkSource(const std::string &source) const override { return checkTypeScript(source); }
   std::string emit(ModuleOp module, const EmitOptions &options) const override {
     return TypeScriptEmitter().emit(module, options);
   }

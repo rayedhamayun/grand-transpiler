@@ -166,6 +166,8 @@ public:
                                      const ImportOptions &options) const override {
     return importJava(source, fileName, context, diagnostics, options);
   }
+  std::string displayName() const override { return "Java"; }
+  SourceCheck checkSource(const std::string &source) const override { return checkJava(source); }
   std::string emit(ModuleOp module, const EmitOptions &options) const override {
     return JavaEmitter().emit(module, options);
   }
