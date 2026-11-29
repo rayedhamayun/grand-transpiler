@@ -1,0 +1,18 @@
+public class Prog {
+    public static void run() {
+        Registry.add("a");
+        Registry.add("b");
+        System.out.println(Registry.total);
+        System.out.println(Registry.names);
+    }
+}
+
+class Registry {
+    public static int total = 0;
+    public static String names = "";
+
+    public static void add(String name) {
+        Registry.total = Registry.total + 1;
+        Registry.names = Registry.names + name + ";";
+    }
+}

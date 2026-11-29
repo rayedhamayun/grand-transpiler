@@ -1,0 +1,10 @@
+export function run(): void {
+    const a = 5;
+    const b = a;
+    let c = b;
+    c = c * 3;
+    const d = c;
+    console.log(d);
+    const e = d + a;
+    console.log(e);
+}

@@ -1,0 +1,15 @@
+using System;
+
+public class Prog
+{
+    public static string wrap(string text, string edge)
+    {
+        return edge + text + edge;
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(wrap("core", "*"));
+        Console.WriteLine(wrap(wrap("x", "-"), "|"));
+    }
+}

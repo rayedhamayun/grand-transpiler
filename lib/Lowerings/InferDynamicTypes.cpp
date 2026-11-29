@@ -10,12 +10,20 @@
 //    common base class, or a union.
 // 3. Dynamic operators become typed ones. An operator on a union branches on
 //    the alternative the union holds.
+//
+// A slot nothing is ever stored in, such as a parameter of a function no code
+// in the file calls, takes its type from how it is used instead: methods and
+// fields used on it pick the class that has them all, passing it where a
+// typed value is expected gives it that type, and arithmetic other than `+`
+// makes it an int.
 
 #include "grand/Core/Transpiler.h"
 #include "grand/Lowerings/IRHelpers.h"
 #include "grand/Lowerings/Lowerings.h"
 
+#include "mlir/IR/IRMapping.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/TypeSwitch.h"
 
@@ -75,11 +83,15 @@ public:
   LogicalResult run() {
     collectParameters();
     // Sets only grow and are bounded by the program's types, so this ends.
+    // A type inferred from uses can make other slots' types known, so flow
+    // runs again after each round of them.
     do {
-      changed = false;
-      module.walk([&](Operation *op) { transfer(op); });
-      unifyOverrides();
-    } while (changed);
+      do {
+        changed = false;
+        module.walk([&](Operation *op) { transfer(op); });
+        unifyOverrides();
+      } while (changed);
+    } while (inferFromUses());
 
     if (failed(chooseTypes()))
       return failure();
@@ -362,6 +374,112 @@ private:
         });
   }
 
+  //===--------------------------------------------------------------------===//
+  // Types from uses
+  //===--------------------------------------------------------------------===//
+
+  // The ops that read a slot's value or update it in place.
+  SmallVector<Operation *> slotUses(Operation *slot) {
+    SmallVector<Value> refs;
+    if (auto var = dyn_cast<VarOp>(slot)) {
+      refs.push_back(var.getRef());
+    } else {
+      module.walk([&](Operation *op) {
+        if (isa<GlobalRefOp, FieldRefOp>(op) && slotOf(op->getResult(0)) == slot)
+          refs.push_back(op->getResult(0));
+      });
+    }
+    SmallVector<Operation *> uses;
+    for (Value ref : refs)
+      for (Operation *user : ref.getUsers()) {
+        if (auto load = dyn_cast<LoadOp>(user))
+          uses.append(load->getUsers().begin(), load->getUsers().end());
+        else
+          uses.push_back(user);
+      }
+    return uses;
+  }
+
+  // The topmost class that has every member in `methods` and `fields`, or null
+  // if no class has them all, or several unrelated classes do.
+  Type classWithMembers(const std::vector<std::pair<std::string, unsigned>> &methods,
+                        const std::set<std::string> &fields) {
+    SmallVector<ClassOp> candidates;
+    for (ClassOp cls : module.getOps<ClassOp>()) {
+      bool all = true;
+      for (auto &[name, arity] : methods)
+        all = all && findMethod(cls, name, arity);
+      for (const std::string &name : fields) {
+        bool found = false;
+        for (ClassOp owner = cls; owner && !found; owner = owner.getBaseClass())
+          found = SymbolTable::lookupSymbolIn(owner, StringAttr::get(context, name)) &&
+                  isa<FieldOp>(SymbolTable::lookupSymbolIn(owner, StringAttr::get(context, name)));
+        all = all && found;
+      }
+      if (all)
+        candidates.push_back(cls);
+    }
+    for (ClassOp top : candidates)
+      if (llvm::all_of(candidates, [&](ClassOp other) { return other.isSubclassOf(top); }))
+        return top.getInstanceType();
+    return nullptr;
+  }
+
+  // The type the uses of `slot` imply, or null if they imply none or several.
+  Type typeFromUses(Operation *slot) {
+    std::vector<std::pair<std::string, unsigned>> methods;
+    std::set<std::string> fields;
+    SmallVector<Type> hints;
+    Type intType = IntType::get(context, 32);
+    for (Operation *use : slotUses(slot)) {
+      if (auto call = dyn_cast<DynCallOp>(use))
+        methods.push_back({call.getMethod().str(), unsigned(call.getArgs().size())});
+      else if (auto field = dyn_cast<DynFieldRefOp>(use))
+        fields.insert(field.getField().str());
+      else if (auto convert = dyn_cast<FromDynamicOp>(use))
+        hints.push_back(convert.getType());
+      else if (auto binary = dyn_cast<DynBinaryOp>(use)) {
+        StringRef kind = binary.getKind();
+        if (kind != "add" && kind != "eq" && kind != "ne")
+          hints.push_back(intType);
+      } else if (isa<DynNegOp, IncDecOp>(use)) {
+        hints.push_back(intType);
+      } else if (auto assign = dyn_cast<CompoundAssignOp>(use)) {
+        if (assign.getKind() != "add")
+          hints.push_back(intType);
+      }
+    }
+    if (!methods.empty() || !fields.empty()) {
+      Type cls = classWithMembers(methods, fields);
+      if (!cls)
+        return nullptr;
+      hints.push_back(cls);
+    }
+    if (hints.empty())
+      return nullptr;
+    for (Type hint : hints)
+      if (hint != hints.front())
+        return nullptr;
+    return hints.front();
+  }
+
+  // Gives each slot that nothing is stored in the type its uses imply. True if
+  // any slot got one.
+  bool inferFromUses() {
+    bool any = false;
+    module.walk([&](Operation *op) {
+      if (!isa<VarOp, FieldOp, GlobalOp>(op) || !isa<AnyType>(declaredType(op)) ||
+          !slots[op].empty() || inferredFromUses.count(op))
+        return;
+      if (Type type = typeFromUses(op)) {
+        slots[op].insert(type);
+        inferredFromUses.insert(op);
+        any = true;
+      }
+    });
+    return any;
+  }
+
   // The parameter variable of each function argument.
   void collectParameters() {
     module.walk([&](FuncOp func) {
@@ -493,7 +611,10 @@ private:
       return nullptr;
     }
     diagnostics.warning(name + " is declared dynamic and translated as " + describe(type) +
-                        ", inferred from its uses");
+                        (inferredFromUses.count(slot)
+                             ? ", inferred from how it is used, since nothing is stored in it"
+                         : isa<FuncOp>(slot) ? ", inferred from the values it returns"
+                                             : ", inferred from the values stored in it"));
     return type;
   }
 
@@ -604,6 +725,9 @@ private:
       return load.getRef().getDefiningOp<VarOp>() || recomputable(load.getRef());
     if (auto field = dyn_cast<FieldRefOp>(def))
       return recomputable(field.getObject());
+    // The alternative a union holds, taken again inside a nested branch.
+    if (auto get = dyn_cast<UnionGetOp>(def))
+      return recomputable(get.getValue());
     return false;
   }
 
@@ -613,15 +737,19 @@ private:
       Value ref = load.getRef().getDefiningOp<VarOp>() ? load.getRef() : recompute(load.getRef());
       return LoadOp::create(builder, load.getLoc(), load.getType(), ref);
     }
-    Operation *copy = builder.clone(*def);
-    for (OpOperand &operand : copy->getOpOperands())
-      operand.set(recompute(operand.get()));
-    return copy->getResult(0);
+    // Operands first, so the copy comes after what it uses.
+    IRMapping mapping;
+    for (Value operand : def->getOperands())
+      mapping.map(operand, recompute(operand));
+    return builder.clone(*def, mapping)->getResult(0);
   }
 
   // A block whose ops the emitters print as statements.
   static bool isStatementBlock(Block *block) {
+    // A block of an op still being built is an expression's arm.
     Operation *parent = block->getParentOp();
+    if (!parent)
+      return false;
     if (isa<FuncOp, IfOp>(parent))
       return true;
     Region *region = block->getParent();
@@ -945,6 +1073,30 @@ private:
     return CmpOp::create(builder, location, pred, lhs, rhs);
   }
 
+  // Whether `value` holds a `tested`, as dyn_is defines it.
+  Value typeTest(Operation *op, Value value, Type tested) {
+    Location location = op->getLoc();
+    Type type = value.getType();
+    if (isa<UnionType>(type))
+      return branch(location, value, boolType(), op,
+                    [&](Type, Value held) { return typeTest(op, held, tested); });
+    if (isa<NullType>(type))
+      return boolLiteral(location, false);
+    ClassOp held = classNamed(module, type), wanted = classNamed(module, tested);
+    if (held && wanted) {
+      // An object of the class or one derived from it passes unless null.
+      if (held.isSubclassOf(wanted)) {
+        Value none = NullLitOp::create(builder, location, type);
+        return CmpOp::create(builder, location, "ne", value, none);
+      }
+      if (wanted.isSubclassOf(held))
+        return InstanceOfOp::create(builder, location, boolType(), value,
+                                    wanted.getSymName());
+      return boolLiteral(location, false);
+    }
+    return boolLiteral(location, type == tested);
+  }
+
   Value truthiness(Operation *op, Value value) {
     if (isa<UnionType>(value.getType()))
       return branch(op->getLoc(), value, boolType(), op,
@@ -968,6 +1120,156 @@ private:
       return nullptr;
     }
     return toText(op->getLoc(), value);
+  }
+
+  // A union whose alternatives are all classes, or null after reporting why
+  // `member` cannot be used on it.
+  UnionType unionOfClasses(Operation *op, Value receiver, StringRef member) {
+    auto unionType = cast<UnionType>(receiver.getType());
+    for (Type alternative : unionType.getAlternatives())
+      if (!isa<ClassType>(alternative)) {
+        error(op, "'" + member.str() + "' is used on a dynamic value that may hold " +
+                      describe(unionType) + "; it is only supported on objects");
+        return nullptr;
+      }
+    return unionType;
+  }
+
+  // The method a class alternative of a union calls, or null after an error.
+  FuncOp methodOf(Operation *op, Type alternative, StringRef name, unsigned arity) {
+    ClassOp cls = classNamed(module, alternative);
+    if (FuncOp method = findMethod(cls, name, arity))
+      return method;
+    error(op, "class '" + cls.getSymName().str() + "' has no method '" + name.str() +
+                  "' that takes " + std::to_string(arity) + " arguments");
+    return nullptr;
+  }
+
+  // `x.m(args)` where x may hold objects of unrelated classes: a ternary over
+  // the classes with a value, an if chain without one.
+  LogicalResult callOnUnion(DynCallOp o) {
+    Location location = o.getLoc();
+    StringRef name = o.getMethod();
+    unsigned arity = o.getArgs().size();
+    UnionType unionType = unionOfClasses(o, o.getReceiver(), name);
+    if (!unionType)
+      return failure();
+    std::vector<std::function<Value()>> args;
+    for (Value arg : o.getArgs()) {
+      auto again = reusable(arg, o);
+      if (!again)
+        return failure();
+      args.push_back(again);
+    }
+    auto call = [&](Type alternative, Value held) -> Operation * {
+      FuncOp method = methodOf(o, alternative, name, arity);
+      if (!method)
+        return nullptr;
+      auto owner = cast<ClassOp>(method->getParentOp());
+      SmallVector<Value> values;
+      for (auto &again : args)
+        values.push_back(again());
+      return MethodCallOp::create(builder, location, method.getResultTypes(),
+                                  convert(location, held, owner.getInstanceType()),
+                                  method.getSymName(), values);
+    };
+
+    Type resultType = valueTypes.lookup(o.getResult());
+    if (resultType && !o.getResult().use_empty())
+      return replace(o, branch(location, o.getReceiver(), resultType, o,
+                               [&](Type alternative, Value held) -> Value {
+                                 Operation *made = call(alternative, held);
+                                 return made && made->getNumResults() ? made->getResult(0)
+                                                                      : nullptr;
+                               }));
+
+    // As a statement: if (x is A) x.m(); else if (x is B) x.m(); ...
+    if (!o.getResult().use_empty()) {
+      error(o, "the result of '" + name.str() + "', which returns nothing, is used");
+      return failure();
+    }
+    auto again = reusable(o.getReceiver(), o);
+    if (!again)
+      return failure();
+    auto alternatives = unionType.getAlternatives();
+    std::function<bool(size_t)> chain = [&](size_t index) -> bool {
+      Type alternative = alternatives[index];
+      auto body = [&]() {
+        Value held = UnionGetOp::create(builder, location, alternative, again());
+        return call(alternative, held) != nullptr;
+      };
+      if (index + 1 == alternatives.size())
+        return body();
+      Value test = UnionIsOp::create(builder, location, boolType(), again(),
+                                     TypeAttr::get(alternative));
+      auto ifOp = IfOp::create(builder, location, test);
+      ifOp.getThenRegion().push_back(new Block());
+      ifOp.getElseRegion().push_back(new Block());
+      OpBuilder::InsertionGuard guard(builder);
+      builder.setInsertionPointToEnd(&ifOp.getThenRegion().front());
+      if (!body())
+        return false;
+      builder.setInsertionPointToEnd(&ifOp.getElseRegion().front());
+      return chain(index + 1);
+    };
+    if (!chain(0))
+      return failure();
+    o.erase();
+    return success();
+  }
+
+  // Reads of `x.f` where x may hold objects of unrelated classes.
+  LogicalResult fieldOfUnion(DynFieldRefOp o) {
+    UnionType unionType = unionOfClasses(o, o.getObject(), o.getField());
+    if (!unionType)
+      return failure();
+    for (Operation *user : llvm::make_early_inc_range(o->getUsers())) {
+      auto load = dyn_cast<LoadOp>(user);
+      if (!load) {
+        error(user, "'" + o.getField().str() + "' is assigned on a dynamic value that may "
+                    "hold objects of several classes; only reading it is supported");
+        return failure();
+      }
+      // The field's type in each class the value may hold.
+      TypeSet set;
+      for (Type alternative : unionType.getAlternatives())
+        for (ClassOp owner = classNamed(module, alternative); owner;
+             owner = owner.getBaseClass())
+          if (auto field = dyn_cast_or_null<FieldOp>(
+                  SymbolTable::lookupSymbolIn(owner, o.getFieldAttr()))) {
+            set.insert(field.getType());
+            break;
+          }
+      std::string problem;
+      Type resultType = typeFor(set, problem);
+      if (!resultType) {
+        error(load, "the fields '" + o.getField().str() + "' of the classes this value may hold "
+                    "have no common type");
+        return failure();
+      }
+      builder.setInsertionPoint(load);
+      Value value = branch(load.getLoc(), o.getObject(), resultType, load,
+                           [&](Type alternative, Value held) -> Value {
+                             ClassOp cls = classNamed(module, alternative);
+                             for (ClassOp owner = cls; owner; owner = owner.getBaseClass())
+                               if (auto field = dyn_cast_or_null<FieldOp>(
+                                       SymbolTable::lookupSymbolIn(owner, o.getFieldAttr()))) {
+                                 Value object =
+                                     convert(load.getLoc(), held, owner.getInstanceType());
+                                 Value ref = FieldRefOp::create(
+                                     builder, load.getLoc(),
+                                     RefType::get(context, field.getType()), object, o.getField());
+                                 return LoadOp::create(builder, load.getLoc(), field.getType(), ref);
+                               }
+                             error(load, "class '" + cls.getSymName().str() + "' has no field '" +
+                                             o.getField().str() + "'");
+                             return nullptr;
+                           });
+      if (failed(replace(load, value)))
+        return failure();
+    }
+    o.erase();
+    return success();
   }
 
   // The class of a receiver, or null after reporting why there is none.
@@ -1021,6 +1323,7 @@ private:
           return replace(o, NegOp::create(builder, location, o.getValue()));
         })
         .Case<DynTruthyOp>([&](DynTruthyOp o) { return replace(o, truthiness(o, o.getValue())); })
+        .Case<DynIsOp>([&](DynIsOp o) { return replace(o, typeTest(o, o.getValue(), o.getTested())); })
         .Case<ToStringOp>([&](ToStringOp o) -> LogicalResult {
           Type type = o.getValue().getType();
           if (isa<BoolType>(type))
@@ -1048,6 +1351,8 @@ private:
             o.erase();
             return success();
           }
+          if (isa<UnionType>(object.getType()))
+            return fieldOfUnion(o);
           ClassOp cls = receiverClass(o, object, o.getField());
           if (!cls)
             return failure();
@@ -1067,6 +1372,8 @@ private:
           return failure();
         })
         .Case<DynCallOp>([&](DynCallOp o) -> LogicalResult {
+          if (isa<UnionType>(o.getReceiver().getType()))
+            return callOnUnion(o);
           ClassOp cls = receiverClass(o, o.getReceiver(), o.getMethod());
           if (!cls)
             return failure();
@@ -1128,8 +1435,8 @@ private:
   void collectDynamicOps() {
     module.walk<WalkOrder::PreOrder>([&](Operation *op) {
       bool dynamic =
-          isa<ToDynamicOp, FromDynamicOp, DynBinaryOp, DynNegOp, DynTruthyOp, DynFieldRefOp,
-              DynCallOp>(op) ||
+          isa<ToDynamicOp, FromDynamicOp, DynBinaryOp, DynNegOp, DynTruthyOp, DynIsOp,
+              DynFieldRefOp, DynCallOp>(op) ||
           (isa<NullLitOp>(op) && isa<AnyType>(op->getResult(0).getType())) ||
           (isa<ToStringOp>(op) && isa<AnyType>(op->getOperand(0).getType())) ||
           (isa<CompoundAssignOp, IncDecOp>(op) &&
@@ -1245,6 +1552,8 @@ private:
 
   llvm::DenseMap<Value, TypeSet> values;
   llvm::DenseMap<Operation *, TypeSet> slots;
+  // Slots whose type came from their uses, not from values stored in them.
+  llvm::DenseSet<Operation *> inferredFromUses;
   llvm::DenseMap<Operation *, TypeSet> results;
   llvm::DenseMap<std::pair<Operation *, unsigned>, VarOp> parameters;
 

@@ -1,0 +1,28 @@
+using System;
+
+public class Prog
+{
+    public static int factorial(int n)
+    {
+        if (n <= 1)
+        {
+            return 1;
+        }
+        return n * factorial(n - 1);
+    }
+
+    public static string repeat(string text, int times)
+    {
+        if (times == 0)
+        {
+            return "";
+        }
+        return text + repeat(text, times - 1);
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(factorial(6));
+        Console.WriteLine(repeat("ab", 3));
+    }
+}

@@ -1,0 +1,18 @@
+export function factorial(n: number): number {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+export function repeat(text: string, times: number): string {
+    if (times === 0) {
+        return "";
+    }
+    return text + repeat(text, times - 1);
+}
+
+export function run(): void {
+    console.log(factorial(6));
+    console.log(repeat("ab", 3));
+}

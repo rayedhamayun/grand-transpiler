@@ -1,0 +1,26 @@
+using System;
+
+public class Prog
+{
+    public static bool hasBest = false;
+    public static int best = 0;
+
+    public static void offer(int score)
+    {
+        if (!hasBest || score > best)
+        {
+            best = score;
+            hasBest = true;
+        }
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(!hasBest ? "no best yet" : "has best");
+        offer(4);
+        offer(11);
+        offer(7);
+        Console.WriteLine("best " + best);
+        Console.WriteLine(best * 2);
+    }
+}

@@ -1,0 +1,14 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        int count = 42;
+        string word = "hello";
+        int total = 7 * 6 - 2;
+        Console.WriteLine(count);
+        Console.WriteLine(word);
+        Console.WriteLine(total);
+    }
+}

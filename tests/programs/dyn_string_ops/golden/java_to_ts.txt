@@ -1,0 +1,14 @@
+export function run(): void {
+    const first = "grand";
+    const second = "transpiler";
+    const joined = first + " " + second;
+    console.log(joined);
+    if (first === "grand") {
+        console.log("first matches");
+    }
+    if (second !== "grand") {
+        console.log("second differs");
+    }
+    const copy = first;
+    console.log(copy === first ? "same" : "different");
+}

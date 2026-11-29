@@ -908,4 +908,62 @@ TEST(Features, FieldsAndMethodsSharingANameAreSeparated) {
   EXPECT_TRUE(cs.hasMessage("'Counter.count' is emitted as 'count_2'"));
 }
 
+TEST(Features, TypesComeFromUsesWhenNothingIsStored) {
+  Result r = translate("typescript", "java", R"(
+    class Shape { sides: number = 3; area(): number { return this.sides * 2; } }
+    export function describe(shape: any): string { return "area " + shape.area(); }
+    export function twice(n: any): any { return n * 2; }
+    function loud(s: string): string { return s + "!"; }
+    export function shout(x: any): string { return loud(x); }
+    export function run(): void { console.log("ok"); })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "public static String describe(Shape shape) {");
+  EXPECT_CONTAINS(r.output, "public static int twice(int n) {");
+  EXPECT_CONTAINS(r.output, "public static String shout(String x) {");
+  EXPECT_TRUE(r.hasMessage("parameter 'shape' of 'describe' is declared dynamic and translated "
+                           "as Shape, inferred from how it is used"));
+}
+
+TEST(Features, CallsOnUnrelatedClassesBranchOnTheClass) {
+  Result r = translate("typescript", "java", R"(
+    class Robot { power: number = 3; name(): string { return "robot"; } }
+    class Parrot { power: number = 1; name(): string { return "parrot"; } }
+    export function run(): void {
+      let thing: any = new Robot();
+      console.log(thing.name() + thing.power);
+      thing = new Parrot();
+      console.log(thing.name());
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "class ParrotOrRobot {");
+  EXPECT_CONTAINS(r.output, "thing.isParrot() ? thing.asParrot().name() : thing.asRobot().name()");
+  EXPECT_CONTAINS(r.output, "thing.isParrot() ? thing.asParrot().power : thing.asRobot().power");
+}
+
+TEST(Features, TypeTestsOnDynamicValues) {
+  Result cs = translate("csharp", "typescript", R"(class P {
+    static string kind(dynamic v) { return v is int ? "int" : v is string ? "string" : "other"; }
+    static void run() { Console.WriteLine(kind(1)); } })");
+  ASSERT_FALSE(cs.diagnostics.hasErrors());
+  EXPECT_CONTAINS(cs.output, "typeof v === \"number\" ? \"int\"");
+
+  Result ts = translate("typescript", "csharp", R"(
+    export function run(): void {
+      const v: any = 1;
+      console.log(typeof v === "number" ? "number" : "other");
+    })");
+  ASSERT_FALSE(ts.diagnostics.hasErrors());
+  EXPECT_CONTAINS(ts.output, "v is int ? \"number\"");
+
+  // Where the type is inferred, the test becomes a constant or a tag check.
+  Result java = translate("typescript", "java", R"(
+    export function run(): void {
+      let v: any = 1;
+      console.log(typeof v === "string" ? "text" : "number");
+      v = "s";
+    })");
+  ASSERT_FALSE(java.diagnostics.hasErrors());
+  EXPECT_CONTAINS(java.output, "!v.isInt() ? \"text\" : \"number\"");
+}
+
 } // namespace

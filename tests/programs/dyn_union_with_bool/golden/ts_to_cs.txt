@@ -1,0 +1,91 @@
+using System;
+
+public class Prog
+{
+    public static int weight(IntOrBoolOrString value)
+    {
+        if (!(value.isInt() ? value.asInt() != 0 : value.isBool() ? value.asBool() : value.asString() != ""))
+        {
+            return 0;
+        }
+        if (!value.isInt() && (value.isBool() && value.asBool() == true))
+        {
+            return 1;
+        }
+        return 2;
+    }
+
+    public static void run()
+    {
+        IntOrBoolOrString v = IntOrBoolOrString.ofBool(true);
+        Console.WriteLine(weight(v));
+        v = IntOrBoolOrString.ofInt(0);
+        Console.WriteLine(weight(v));
+        v = IntOrBoolOrString.ofString("text");
+        Console.WriteLine(weight(v));
+        v = IntOrBoolOrString.ofInt(5);
+        Console.WriteLine(weight(v) + " " + (v.isInt() ? v.asInt().ToString() : v.isBool() ? v.asBool() ? "true" : "false" : v.asString()));
+    }
+}
+
+public class IntOrBoolOrString
+{
+    private int tag;
+    private int intValue;
+    private bool boolValue;
+    private string stringValue;
+
+    public static IntOrBoolOrString ofInt(int value)
+    {
+        IntOrBoolOrString result = new IntOrBoolOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrBoolOrString ofBool(bool value)
+    {
+        IntOrBoolOrString result = new IntOrBoolOrString();
+        result.tag = 1;
+        result.boolValue = value;
+        return result;
+    }
+
+    public static IntOrBoolOrString ofString(string value)
+    {
+        IntOrBoolOrString result = new IntOrBoolOrString();
+        result.tag = 2;
+        result.stringValue = value;
+        return result;
+    }
+
+    public bool isInt()
+    {
+        return this.tag == 0;
+    }
+
+    public bool isBool()
+    {
+        return this.tag == 1;
+    }
+
+    public bool isString()
+    {
+        return this.tag == 2;
+    }
+
+    public int asInt()
+    {
+        return this.intValue;
+    }
+
+    public bool asBool()
+    {
+        return this.boolValue;
+    }
+
+    public string asString()
+    {
+        return this.stringValue;
+    }
+}

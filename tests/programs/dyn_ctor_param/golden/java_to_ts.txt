@@ -1,0 +1,20 @@
+export class Point {
+    x: number = 0;
+    y: number = 0;
+
+    constructor(x: number, y: number) {
+        this.x = x;
+        this.y = y;
+    }
+
+    sum(): number {
+        return this.x + this.y;
+    }
+}
+
+export function run(): void {
+    const p = new Point(3, 4);
+    console.log(p.sum());
+    p.x = p.x * 10;
+    console.log(p.sum());
+}

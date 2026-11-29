@@ -1,0 +1,32 @@
+export class Counter {
+    count: number = 0;
+    step: number = 0;
+
+    constructor(step: number) {
+        this.step = step;
+    }
+
+    tick(): number {
+        this.count += this.step;
+        return this.count;
+    }
+}
+
+export class Holder {
+    item: any = null;
+
+    constructor(item: any) {
+        this.item = item;
+    }
+
+    use(): number {
+        return this.item.tick();
+    }
+}
+
+export function run(): void {
+    const h = new Holder(new Counter(6));
+    h.use();
+    console.log(h.use());
+    console.log(h.item.count);
+}

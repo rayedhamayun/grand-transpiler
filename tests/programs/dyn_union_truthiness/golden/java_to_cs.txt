@@ -1,0 +1,22 @@
+using System;
+
+public class Prog
+{
+    public static string present(int value)
+    {
+        return value != 0 ? "present" : "empty";
+    }
+
+    public static string present(string value)
+    {
+        return value != "" ? "present" : "empty";
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(present(0));
+        Console.WriteLine(present(9));
+        Console.WriteLine(present(""));
+        Console.WriteLine(present("hi"));
+    }
+}

@@ -1,0 +1,12 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        string name = "Ada";
+        int age = 36;
+        Console.WriteLine(name + " is " + age);
+        Console.WriteLine("next year " + (age + 1));
+    }
+}

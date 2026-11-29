@@ -1,0 +1,17 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        int a = 17;
+        int b = 5;
+        Console.WriteLine(a + b);
+        Console.WriteLine(a - b);
+        Console.WriteLine(a * b);
+        Console.WriteLine(a % b);
+        Console.WriteLine(20 / b);
+        Console.WriteLine(-a);
+        Console.WriteLine(-(a - b) * 2);
+    }
+}

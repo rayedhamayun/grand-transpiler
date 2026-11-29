@@ -1,0 +1,54 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        dynamic pet = new Dog();
+        Console.WriteLine(pet.describe());
+        pet = new Cat();
+        Console.WriteLine(pet.describe());
+        Console.WriteLine(pet.name);
+    }
+}
+
+public abstract class Animal
+{
+    public string name;
+
+    public Animal(string name)
+    {
+        this.name = name;
+    }
+
+    public abstract string sound();
+
+    public string describe()
+    {
+        return this.name + " says " + this.sound();
+    }
+}
+
+public class Dog : Animal
+{
+    public Dog() : base("dog")
+    {
+    }
+
+    public override string sound()
+    {
+        return "woof";
+    }
+}
+
+public class Cat : Animal
+{
+    public Cat() : base("cat")
+    {
+    }
+
+    public override string sound()
+    {
+        return "meow";
+    }
+}

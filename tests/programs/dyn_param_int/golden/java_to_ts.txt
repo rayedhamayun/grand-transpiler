@@ -1,0 +1,13 @@
+export function square(n: number): number {
+    return n * n;
+}
+
+export function addAll(a: number, b: number, c: number): number {
+    return a + b + c;
+}
+
+export function run(): void {
+    console.log(square(7));
+    console.log(addAll(1, 2, 3));
+    console.log(square(addAll(1, 1, 1)));
+}

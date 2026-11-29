@@ -1,0 +1,8 @@
+export function run(): void {
+    const one = 1;
+    const two = 2;
+    const a = "a";
+    console.log(one + two + a);
+    console.log(a + one + two);
+    console.log(a + (one + two));
+}

@@ -1,0 +1,17 @@
+public class Prog {
+    public static void run() {
+        final Builder b = new Builder();
+        final Builder same = b.add("a").add("b");
+        same.add("c");
+        System.out.println(b.text);
+    }
+}
+
+class Builder {
+    public String text = "";
+
+    public Builder add(String part) {
+        this.text = this.text + part;
+        return this;
+    }
+}

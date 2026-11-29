@@ -1,0 +1,22 @@
+using System;
+
+public class Prog
+{
+    public static dynamic counter = 0;
+    public static dynamic log = "";
+
+    public static void bump(dynamic by)
+    {
+        counter += by;
+        log = log + "+" + by;
+    }
+
+    public static void run()
+    {
+        bump(2);
+        bump(5);
+        bump(1);
+        Console.WriteLine(counter);
+        Console.WriteLine(log);
+    }
+}

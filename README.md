@@ -135,6 +135,8 @@ variables, parameters, return types, fields and globals. A dynamic value can be:
 - used as a condition. In TypeScript this follows truthiness; in C# the value
   must hold a bool.
 - converted to a typed variable: `const n: number = x`, `int n = d`.
+- tested for a type: C# `x is int` and `x is C`, TypeScript `typeof x === "number"`
+  and `x instanceof C`.
 
 TypeScript keeps `any` and C# keeps `dynamic`. Java has neither, so for Java
 the type a dynamic value really holds is inferred from the whole program:
@@ -147,6 +149,8 @@ the type a dynamic value really holds is inferred from the whole program:
 | One of int, string or bool, and sometimes `null` | A wrapper class such as `NullableInt`, where `null` is a null reference: `if (best == null)` |
 | Several types, and sometimes `null` | A tagged class such as `IntOrString`, which may be `null` |
 | Only ever `null` | The empty class `Nothing`, always `null` |
+| Objects of unrelated classes, such as a `Robot` and a `Parrot` that both have `name()` | A tagged class such as `ParrotOrRobot`; a method call or field read branches on the class |
+| Nothing at all, such as a parameter of a function no code in the file calls | The type its uses imply: the class that has every method and field used on it, the type it is passed or assigned as, or `int` if it is used in arithmetic other than `+` |
 
 Operators keep the source language's meaning for `null`. In TypeScript, `null`
 prints as `null` and counts as 0 in arithmetic. In C#, it prints as nothing,
@@ -159,9 +163,10 @@ declaration and the type it was given.
 
 Reported as errors when the target lacks dynamic values:
 
-- A dynamic variable that is never given a value
-- A field or method used on a value that may hold unrelated classes, or a
-  number or string
+- A dynamic variable that is never given a value and whose uses imply no
+  single type
+- A field assigned through a value that may hold unrelated classes
+- A field or method used on a value that may hold a number or string
 - An operator that no type the value may hold supports, such as `&` or `-` on
   a string
 

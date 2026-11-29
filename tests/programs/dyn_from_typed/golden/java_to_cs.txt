@@ -1,0 +1,22 @@
+using System;
+
+public class Prog
+{
+    public static int length(int a, int b)
+    {
+        return a * b;
+    }
+
+    public static string label(int n)
+    {
+        return "#" + n;
+    }
+
+    public static void run()
+    {
+        int area = length(3, 4);
+        string tag = label(area);
+        Console.WriteLine(area);
+        Console.WriteLine(tag);
+    }
+}

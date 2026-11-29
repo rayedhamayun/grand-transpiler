@@ -1,0 +1,18 @@
+public class Prog {
+    public static int half(int n) {
+        return n / 2;
+    }
+
+    public static String shout(String s) {
+        return s + "!";
+    }
+
+    public static void run() {
+        int value = 40;
+        String word = "hey";
+        int typed = value;
+        System.out.println(typed + 2);
+        System.out.println(half(value));
+        System.out.println(shout(word));
+    }
+}

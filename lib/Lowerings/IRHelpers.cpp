@@ -62,7 +62,7 @@ bool grand::isDiscardable(Operation *op) {
   return isa<AddOp, SubOp, MulOp, DivOp, RemOp, NegOp, BitAndOp, BitOrOp, BitXorOp, BitNotOp,
              ShlOp, ShrOp, UShrOp, CmpOp, NotOp, IntLitOp, BoolLitOp, StrLitOp, StrConcatOp,
              StrLenOp, StrEqOp, ToStringOp, LoadOp, GlobalRefOp, ThisOp, NullLitOp, FieldRefOp,
-             UpcastOp, InstanceOfOp, ToDynamicOp, DynTruthyOp, UnionWrapOp, UnionIsOp>(op);
+             UpcastOp, InstanceOfOp, ToDynamicOp, DynTruthyOp, DynIsOp, UnionWrapOp, UnionIsOp>(op);
 }
 
 std::string grand::sourceNameOf(FuncOp func) {

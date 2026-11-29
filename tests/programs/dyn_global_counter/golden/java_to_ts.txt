@@ -1,0 +1,15 @@
+export let counter = 0;
+export let log = "";
+
+export function bump(by: number): void {
+    counter += by;
+    log = log + "+" + by;
+}
+
+export function run(): void {
+    bump(2);
+    bump(5);
+    bump(1);
+    console.log(counter);
+    console.log(log);
+}

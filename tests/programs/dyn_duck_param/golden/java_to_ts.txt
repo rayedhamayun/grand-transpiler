@@ -1,0 +1,32 @@
+export class Robot {
+    power: number = 3;
+
+    name(): string {
+        return "robot";
+    }
+
+    greet(who: string): void {
+        console.log("beep " + who);
+    }
+}
+
+export class Parrot {
+    power: number = 1;
+
+    name(): string {
+        return "parrot";
+    }
+
+    greet(who: string): void {
+        console.log("hello " + who);
+    }
+}
+
+export function run(): void {
+    const robot = new Robot();
+    robot.greet("cy");
+    console.log(robot.power * 10);
+    const parrot = new Parrot();
+    parrot.greet("di");
+    console.log(parrot.power * 10);
+}

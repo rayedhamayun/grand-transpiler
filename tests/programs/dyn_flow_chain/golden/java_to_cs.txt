@@ -1,0 +1,16 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        int a = 5;
+        int b = a;
+        int c = b;
+        c = c * 3;
+        int d = c;
+        Console.WriteLine(d);
+        int e = d + a;
+        Console.WriteLine(e);
+    }
+}

@@ -1,0 +1,12 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Console.WriteLine(1);
+        Console.WriteLine(0);
+        Console.WriteLine(2);
+        Console.WriteLine(2 + " " + 5);
+    }
+}

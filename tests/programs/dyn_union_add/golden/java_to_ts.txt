@@ -1,0 +1,10 @@
+export function run(): void {
+    console.log(21 + 21);
+    console.log("ab" + "ab");
+    let number = 4;
+    number = number + number;
+    console.log(number);
+    let text = "x";
+    text = text + text;
+    console.log(text);
+}

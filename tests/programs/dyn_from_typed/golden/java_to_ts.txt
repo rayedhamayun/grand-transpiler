@@ -1,0 +1,14 @@
+export function length(a: number, b: number): number {
+    return a * b;
+}
+
+export function label(n: number): string {
+    return "#" + n;
+}
+
+export function run(): void {
+    const area = length(3, 4);
+    const tag = label(area);
+    console.log(area);
+    console.log(tag);
+}

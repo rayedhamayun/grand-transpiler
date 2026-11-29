@@ -1,0 +1,8 @@
+export function wrap(text: string, edge: string): string {
+    return edge + text + edge;
+}
+
+export function run(): void {
+    console.log(wrap("core", "*"));
+    console.log(wrap(wrap("x", "-"), "|"));
+}

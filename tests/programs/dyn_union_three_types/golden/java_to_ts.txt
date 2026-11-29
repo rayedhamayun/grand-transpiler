@@ -1,0 +1,13 @@
+export function describe(present: boolean, value: string): string {
+    if (!present) {
+        return "nothing";
+    }
+    return "got " + value;
+}
+
+export function run(): void {
+    console.log(describe(false, ""));
+    console.log(describe(true, "12"));
+    console.log(describe(true, "twelve"));
+    console.log(describe(false, ""));
+}

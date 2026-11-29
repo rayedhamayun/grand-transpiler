@@ -1956,7 +1956,28 @@ Value CStyleImporter::superCall(TSNode node, const std::string &name,
   return result ? call.getResult() : Value();
 }
 
+Value CStyleImporter::typeTest(TSNode node, Value value, Type type) {
+  Location l = loc(node);
+  if (isa<AnyType>(value.getType()))
+    return DynIsOp::create(builder, l, boolType(), value, TypeAttr::get(type));
+  // A value whose type is known: only a null object fails the test.
+  if (value.getType() == type) {
+    if (isa<ClassType>(type))
+      return binary(node, "!=", value, NullLitOp::create(builder, l, NullType::get(&context)));
+    return BoolLitOp::create(builder, l, boolType(), builder.getBoolAttr(true));
+  }
+  if (!isa<ClassType>(value.getType()) || !isa<ClassType>(type))
+    fail(node, "this value can never hold that type");
+  return InstanceOfOp::create(builder, l, boolType(), value,
+                              cast<ClassType>(type).getClassName());
+}
+
 Value CStyleImporter::instanceOf(TSNode node, Value value, TSNode typeNode) {
+  if (isa<AnyType>(value.getType())) {
+    if (!findClass(text(typeNode)))
+      fail(typeNode, "unknown class '" + text(typeNode) + "'");
+    return typeTest(node, value, classType(text(typeNode)));
+  }
   ClassInfo *from = classOfType(value.getType());
   ClassInfo *to = findClass(text(typeNode));
   if (!from)

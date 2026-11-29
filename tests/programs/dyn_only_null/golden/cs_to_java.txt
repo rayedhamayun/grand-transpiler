@@ -1,0 +1,13 @@
+public class Prog {
+    public static void run() {
+        Nothing nothing = null;
+        if (true) {
+            System.out.println("it is null");
+        }
+        Nothing alias = nothing;
+        System.out.println(true ? "still null" : "changed");
+    }
+}
+
+class Nothing {
+}

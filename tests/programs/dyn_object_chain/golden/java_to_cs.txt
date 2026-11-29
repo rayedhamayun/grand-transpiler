@@ -1,0 +1,23 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Builder b = new Builder();
+        Builder same = b.add("a").add("b");
+        same.add("c");
+        Console.WriteLine(b.text);
+    }
+}
+
+public class Builder
+{
+    public string text = "";
+
+    public Builder add(string part)
+    {
+        this.text = this.text + part;
+        return this;
+    }
+}

@@ -1,0 +1,8 @@
+export function run(): void {
+    const count = 42;
+    const word = "hello";
+    const total = 7 * 6 - 2;
+    console.log(count);
+    console.log(word);
+    console.log(total);
+}

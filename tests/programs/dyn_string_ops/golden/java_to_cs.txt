@@ -1,0 +1,22 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        string first = "grand";
+        string second = "transpiler";
+        string joined = first + " " + second;
+        Console.WriteLine(joined);
+        if (first == "grand")
+        {
+            Console.WriteLine("first matches");
+        }
+        if (second != "grand")
+        {
+            Console.WriteLine("second differs");
+        }
+        string copy = first;
+        Console.WriteLine(copy == first ? "same" : "different");
+    }
+}

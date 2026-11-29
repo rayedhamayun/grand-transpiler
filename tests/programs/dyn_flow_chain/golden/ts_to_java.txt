@@ -1,0 +1,12 @@
+public class Prog {
+    public static void run() {
+        final int a = 5;
+        final int b = a;
+        int c = b;
+        c = c * 3;
+        final int d = c;
+        System.out.println(d);
+        final int e = d + a;
+        System.out.println(e);
+    }
+}

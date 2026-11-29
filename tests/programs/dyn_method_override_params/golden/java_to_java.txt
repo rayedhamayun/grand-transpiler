@@ -1,0 +1,23 @@
+public class Prog {
+    public static int run2(Scaler s, int v) {
+        return s.apply(v);
+    }
+
+    public static void run() {
+        System.out.println(run2(new Scaler(), 5));
+        System.out.println(run2(new Tripler(), 5));
+    }
+}
+
+class Scaler {
+    public int apply(int value) {
+        return value * 2;
+    }
+}
+
+class Tripler extends Scaler {
+    @Override
+    public int apply(int value) {
+        return value * 3;
+    }
+}

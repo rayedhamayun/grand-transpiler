@@ -63,6 +63,8 @@ protected:
   virtual std::string superInitStatement(SuperInitOp op) = 0;
   virtual std::string superKeyword() const { return "super"; }
   virtual Expr instanceOf(const Expr &value, const std::string &className);
+  // A test of the type a dynamic value holds, for languages that have them.
+  virtual Expr dynamicTypeTest(const Expr &value, mlir::Type type);
   virtual Expr downcast(const Expr &value, mlir::Type target) = 0;
   // An upcast is usually invisible; C# spells it out in a ternary arm.
   virtual Expr upcastInTernary(const Expr &value, mlir::Type) { return value; }

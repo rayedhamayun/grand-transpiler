@@ -1,0 +1,4 @@
+export function run(): void {
+    console.log("it is null");
+    console.log("still null");
+}

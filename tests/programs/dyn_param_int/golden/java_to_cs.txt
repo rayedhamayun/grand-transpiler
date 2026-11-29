@@ -1,0 +1,21 @@
+using System;
+
+public class Prog
+{
+    public static int square(int n)
+    {
+        return n * n;
+    }
+
+    public static int addAll(int a, int b, int c)
+    {
+        return a + b + c;
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(square(7));
+        Console.WriteLine(addAll(1, 2, 3));
+        Console.WriteLine(square(addAll(1, 1, 1)));
+    }
+}

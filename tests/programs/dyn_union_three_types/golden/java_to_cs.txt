@@ -1,0 +1,21 @@
+using System;
+
+public class Prog
+{
+    public static string describe(bool present, string value)
+    {
+        if (!present)
+        {
+            return "nothing";
+        }
+        return "got " + value;
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(describe(false, ""));
+        Console.WriteLine(describe(true, "12"));
+        Console.WriteLine(describe(true, "twelve"));
+        Console.WriteLine(describe(false, ""));
+    }
+}

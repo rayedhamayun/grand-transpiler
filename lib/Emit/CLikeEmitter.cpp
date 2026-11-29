@@ -153,6 +153,10 @@ Expr CLikeEmitter::instanceOf(const Expr &value, const std::string &className) {
   return {operand(value, kPrecRelational) + " instanceof " + className, kPrecRelational};
 }
 
+Expr CLikeEmitter::dynamicTypeTest(const Expr &, Type) {
+  llvm_unreachable("this language has no dynamic values");
+}
+
 std::string CLikeEmitter::resultTypeName(FuncOp func) {
   return func.getResultTypes().empty() ? "void" : typeName(func.getResultTypes().front());
 }
@@ -573,6 +577,7 @@ Expr CLikeEmitter::expressionOp(Operation *op) {
       .Case<ToDynamicOp>([&](ToDynamicOp o) { return expr(o.getValue()); })
       .Case<FromDynamicOp>([&](FromDynamicOp o) { return expr(o.getValue()); })
       .Case<DynTruthyOp>([&](DynTruthyOp o) { return expr(o.getValue()); })
+      .Case<DynIsOp>([&](DynIsOp o) { return dynamicTypeTest(expr(o.getValue()), o.getTested()); })
       .Case<DynBinaryOp>([&](DynBinaryOp o) -> Expr {
         llvm::StringRef kind = o.getKind();
         if (kind == "div")

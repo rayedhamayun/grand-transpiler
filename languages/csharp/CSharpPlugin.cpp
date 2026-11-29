@@ -69,6 +69,11 @@ protected:
     return {inner + " is " + className, kPrecRelational};
   }
 
+  Expr dynamicTypeTest(const Expr &value, Type type) override {
+    std::string inner = value.precedence < kPrecRelational ? "(" + value.text + ")" : value.text;
+    return {inner + " is " + typeName(type), kPrecRelational};
+  }
+
   Expr downcast(const Expr &value, Type target) override {
     std::string inner = value.precedence < kPrecUnary ? "(" + value.text + ")" : value.text;
     return {"(" + typeName(target) + ")" + inner, kPrecUnary};

@@ -1,0 +1,15 @@
+export function percent(part: number, whole: number): number {
+    return Math.trunc(part * 100 / whole);
+}
+
+export function ratio(done: number, total: number): number {
+    return percent(done, total);
+}
+
+export function scaled(x: number): number {
+    return x * 4 - 1;
+}
+
+export function run(): void {
+    console.log(percent(1, 4));
+}

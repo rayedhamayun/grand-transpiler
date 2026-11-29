@@ -1,0 +1,18 @@
+using System;
+
+public class Prog
+{
+    public static string nickname = "";
+
+    public static string greeting()
+    {
+        return nickname == "" ? "hello stranger" : "hello " + nickname;
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(greeting());
+        nickname = "sam";
+        Console.WriteLine(greeting());
+    }
+}

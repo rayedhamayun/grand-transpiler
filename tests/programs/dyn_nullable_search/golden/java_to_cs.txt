@@ -1,0 +1,36 @@
+using System;
+
+public class Prog
+{
+    public static int find(int target, int limit)
+    {
+        for (int i = 0; i < limit; i++)
+        {
+            if (i * i == target)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    public static void report(int target)
+    {
+        int root = find(target, 20);
+        if (root == -1)
+        {
+            Console.WriteLine(target + " is not a square");
+        }
+        else
+        {
+            Console.WriteLine(target + " is " + root + " squared");
+        }
+    }
+
+    public static void run()
+    {
+        report(49);
+        report(50);
+        report(0);
+    }
+}

@@ -617,6 +617,18 @@ def Grand_DynTruthyOp : Grand_Op<"dyn_truthy", [Pure]> {
   let assemblyFormat = "$value attr-dict";
 }
 
+def Grand_DynIsOp : Grand_Op<"dyn_is", [Pure]> {
+  let summary = "True if the dynamic value holds a `type`: C# `x is int`, TypeScript `typeof`";
+  let description = [{
+    False for null. For a class, true for objects of the class or a class
+    derived from it, as `is` and `instanceof` are.
+  }];
+  let arguments = (ins Grand_AnyType:$value, TypeAttr:$tested);
+  let results = (outs Grand_BoolType:$result);
+  let assemblyFormat = "$value `,` $tested attr-dict";
+  let hasVerifier = 1;
+}
+
 def Grand_DynFieldRefOp : Grand_Op<"dyn_field_ref"> {
   let summary = "Location of a field, looked up by name on a dynamic value";
   let arguments = (ins Grand_AnyType:$object, StrAttr:$field);

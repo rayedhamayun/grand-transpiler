@@ -390,8 +390,37 @@ protected:
     return DynTruthyOp::create(builder, loc(node), boolType(), value);
   }
 
+  // `typeof x === "number"` (or "string", "boolean"; `!==` negates) tests the
+  // type a value holds.
+  Value typeofTest(TSNode node) {
+    std::string op = operatorOf(node);
+    if (op != "===" && op != "==" && op != "!==" && op != "!=")
+      return nullptr;
+    TSNode left = unwrapParens(field(node, "left"));
+    TSNode right = unwrapParens(field(node, "right"));
+    if (kind(left) == "string")
+      std::swap(left, right);
+    if (kind(left) != "unary_expression" || operatorOf(left) != "typeof" ||
+        kind(right) != "string")
+      return nullptr;
+    std::string name = decodeString(right, text(right));
+    Type type = name == "number"    ? intType()
+                : name == "string"  ? stringType()
+                : name == "boolean" ? boolType()
+                                    : Type();
+    if (!type)
+      fail(right, "only typeof tests for number, string and boolean are supported");
+    Value value = requiredExpr(field(left, "argument"));
+    Value test = typeTest(node, value, type);
+    if (op[0] == '!')
+      test = NotOp::create(builder, loc(node), boolType(), test);
+    return test;
+  }
+
   // `(a >>> b) | 0` is how TypeScript spells a signed 32-bit logical shift.
   Value importSpecialBinary(TSNode node) override {
+    if (Value test = typeofTest(node))
+      return test;
     if (operatorOf(node) != "|")
       return nullptr;
     TSNode left = unwrapParens(field(node, "left"));

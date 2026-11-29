@@ -239,6 +239,8 @@ protected:
   mlir::Value superCall(TSNode node, const std::string &name, std::vector<TSNode> arguments);
   // `x instanceof C`, `x is C`.
   mlir::Value instanceOf(TSNode node, mlir::Value value, TSNode typeNode);
+  // `x is int`, `typeof x === "number"`: a test of the type a value holds.
+  mlir::Value typeTest(TSNode node, mlir::Value value, mlir::Type type);
   // `(C) x`, `x as C`.
   mlir::Value castTo(TSNode node, TSNode typeNode, TSNode valueNode);
   mlir::Value fieldRef(TSNode node, mlir::Value object, const std::string &name);

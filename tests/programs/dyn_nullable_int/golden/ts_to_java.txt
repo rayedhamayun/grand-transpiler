@@ -1,0 +1,32 @@
+public class Prog {
+    public static NullableInt best = null;
+
+    public static void offer(int score) {
+        if (best == null || (best == null ? score > 0 : score > best.asInt())) {
+            best = NullableInt.ofInt(score);
+        }
+    }
+
+    public static void run() {
+        System.out.println(best == null ? "no best yet" : "has best");
+        offer(4);
+        offer(11);
+        offer(7);
+        System.out.println("best " + (best == null ? "null" : String.valueOf(best.asInt())));
+        System.out.println(best == null ? 0 * 2 : best.asInt() * 2);
+    }
+}
+
+class NullableInt {
+    private int intValue;
+
+    public static NullableInt ofInt(int value) {
+        final NullableInt result = new NullableInt();
+        result.intValue = value;
+        return result;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+}

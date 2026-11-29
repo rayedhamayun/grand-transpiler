@@ -1,0 +1,29 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Point p = new Point(3, 4);
+        Console.WriteLine(p.sum());
+        p.x = p.x * 10;
+        Console.WriteLine(p.sum());
+    }
+}
+
+public class Point
+{
+    public int x;
+    public int y;
+
+    public Point(int x, int y)
+    {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum()
+    {
+        return this.x + this.y;
+    }
+}

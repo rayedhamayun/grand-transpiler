@@ -97,6 +97,13 @@ protected:
     return "super(" + argumentList(op.getArgs()) + ")";
   }
 
+  Expr dynamicTypeTest(const Expr &value, Type type) override {
+    if (isa<ClassType>(type))
+      return instanceOf(value, classNameOf(type));
+    std::string operand = value.precedence < kPrecUnary ? "(" + value.text + ")" : value.text;
+    return {"typeof " + operand + " === \"" + typeName(type) + "\"", kPrecEquality};
+  }
+
   // `as` is unchecked in TypeScript, so casts go through a helper that throws
   // as Java and C# do.
   Expr downcast(const Expr &value, Type target) override {
@@ -174,10 +181,16 @@ protected:
       blank();
     for (GlobalOp global : module.getOps<GlobalOp>()) {
       first = false;
-      std::string annotation = isa<AnyType>(global.getType()) ? ": any" : "";
+      // TypeScript infers the narrowest type from the initialiser, so a global
+      // that starts as null, or is dynamic, is annotated.
+      std::string init = globalInit(global);
+      std::string annotation;
+      if (isa<AnyType>(global.getType()))
+        annotation = ": any";
+      else if (isa<ClassType>(global.getType()) && init == "null")
+        annotation = ": " + nullableTypeName(global.getType());
       line(std::string("export ") + (global.getIsConst() ? "const " : "let ") +
-           symbolNames.lookup(global.getSymName()) + annotation + " = " + globalInit(global) +
-           ";");
+           symbolNames.lookup(global.getSymName()) + annotation + " = " + init + ";");
     }
     for (FuncOp func : module.getOps<FuncOp>()) {
       if (func.getEntry())

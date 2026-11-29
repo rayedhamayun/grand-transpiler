@@ -1,0 +1,11 @@
+export let nickname = "";
+
+export function greeting(): string {
+    return nickname === "" ? "hello stranger" : "hello " + nickname;
+}
+
+export function run(): void {
+    console.log(greeting());
+    nickname = "sam";
+    console.log(greeting());
+}

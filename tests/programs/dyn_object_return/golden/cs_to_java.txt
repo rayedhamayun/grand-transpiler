@@ -1,0 +1,26 @@
+public class Prog {
+    public static Counter make(int step) {
+        return new Counter(step);
+    }
+
+    public static void run() {
+        Counter c = make(7);
+        c.tick();
+        System.out.println(c.tick());
+        System.out.println(make(1).tick());
+    }
+}
+
+class Counter {
+    public int count = 0;
+    public int step;
+
+    public Counter(int step) {
+        this.step = step;
+    }
+
+    public int tick() {
+        this.count += this.step;
+        return this.count;
+    }
+}

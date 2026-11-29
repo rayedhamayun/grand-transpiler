@@ -1,0 +1,23 @@
+export function find(target: number, limit: number): number {
+    for (let i = 0; i < limit; i++) {
+        if (i * i === target) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+export function report(target: number): void {
+    const root = find(target, 20);
+    if (root === -1) {
+        console.log(target + " is not a square");
+    } else {
+        console.log(target + " is " + root + " squared");
+    }
+}
+
+export function run(): void {
+    report(49);
+    report(50);
+    report(0);
+}

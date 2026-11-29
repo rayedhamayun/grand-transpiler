@@ -1,0 +1,18 @@
+export let hasBest = false;
+export let best = 0;
+
+export function offer(score: number): void {
+    if (!hasBest || score > best) {
+        best = score;
+        hasBest = true;
+    }
+}
+
+export function run(): void {
+    console.log(!hasBest ? "no best yet" : "has best");
+    offer(4);
+    offer(11);
+    offer(7);
+    console.log("best " + best);
+    console.log(best * 2);
+}

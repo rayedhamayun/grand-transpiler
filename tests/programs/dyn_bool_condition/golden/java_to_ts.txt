@@ -1,0 +1,11 @@
+export function run(): void {
+    let ready = false;
+    let tries = 0;
+    while (!ready) {
+        tries++;
+        ready = tries >= 3;
+    }
+    console.log("tries " + tries);
+    const flag = tries > 2;
+    console.log(flag ? "flag on" : "flag off");
+}

@@ -1,0 +1,23 @@
+public class Prog {
+    public static String report(Counter counter) {
+        return "at " + counter.count + " stepping " + counter.step;
+    }
+
+    public static void run() {
+        System.out.println("report is only called by other code");
+    }
+}
+
+class Counter {
+    public int count = 0;
+    public int step;
+
+    public Counter(int step) {
+        this.step = step;
+    }
+
+    public int tick() {
+        this.count += this.step;
+        return this.count;
+    }
+}

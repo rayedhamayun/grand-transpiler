@@ -113,6 +113,16 @@ protected:
 
   // `i * j` in argument position parses as declaring a pointer `j`.
   Value importLanguageExpr(TSNode node) override {
+    // `x is int`, `x is C`: a test of the type a value holds.
+    if (kind(node) == "is_expression") {
+      auto parts = namedChildren(node);
+      if (parts.size() != 2)
+        unsupported(node);
+      Type type = parseType(parts[1]);
+      if (!type || isa<AnyType>(type))
+        fail(parts[1], "only int, bool, string and classes can be tested with 'is'");
+      return typeTest(node, requiredExpr(parts[0]), type);
+    }
     // `x is C` tests the class; `x is null` compares with null.
     if (kind(node) == "is_pattern_expression") {
       TSNode pattern = field(node, "pattern");

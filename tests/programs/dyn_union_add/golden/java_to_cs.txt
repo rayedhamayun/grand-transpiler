@@ -1,0 +1,16 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Console.WriteLine(21 + 21);
+        Console.WriteLine("ab" + "ab");
+        int number = 4;
+        number = number + number;
+        Console.WriteLine(number);
+        string text = "x";
+        text = text + text;
+        Console.WriteLine(text);
+    }
+}

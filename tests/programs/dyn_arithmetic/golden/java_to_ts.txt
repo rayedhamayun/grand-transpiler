@@ -1,0 +1,11 @@
+export function run(): void {
+    const a = 17;
+    const b = 5;
+    console.log(a + b);
+    console.log(a - b);
+    console.log(a * b);
+    console.log(a % b);
+    console.log(Math.trunc(20 / b));
+    console.log(-a);
+    console.log(-(a - b) * 2);
+}

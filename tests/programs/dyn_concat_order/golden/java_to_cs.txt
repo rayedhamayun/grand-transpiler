@@ -1,0 +1,14 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        int one = 1;
+        int two = 2;
+        string a = "a";
+        Console.WriteLine(one + two + a);
+        Console.WriteLine(a + one + two);
+        Console.WriteLine(a + (one + two));
+    }
+}

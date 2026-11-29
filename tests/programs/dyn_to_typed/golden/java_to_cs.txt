@@ -1,0 +1,24 @@
+using System;
+
+public class Prog
+{
+    public static int half(int n)
+    {
+        return n / 2;
+    }
+
+    public static string shout(string s)
+    {
+        return s + "!";
+    }
+
+    public static void run()
+    {
+        int value = 40;
+        string word = "hey";
+        int typed = value;
+        Console.WriteLine(typed + 2);
+        Console.WriteLine(half(value));
+        Console.WriteLine(shout(word));
+    }
+}

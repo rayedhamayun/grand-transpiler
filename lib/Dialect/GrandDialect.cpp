@@ -525,6 +525,14 @@ LogicalResult DynBinaryOp::verify() {
   return success();
 }
 
+LogicalResult DynIsOp::verify() {
+  if (!isConcreteType(getTested()))
+    return emitOpError("can only test for int, bool, string or a class");
+  if (isa<ClassType>(getTested()) && !lookupClass(*this, getTested()))
+    return emitOpError("unknown class ") << getTested();
+  return success();
+}
+
 LogicalResult DynFieldRefOp::verify() {
   if (!isa<AnyType>(getRef().getType().getPointee()))
     return emitOpError("a field found by name holds a dynamic value");
