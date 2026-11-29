@@ -1,0 +1,84 @@
+public class Prog {
+    public static int grown(RectOrSquare shape) {
+        final RectOrSquare temp = shape.isRect() ? RectOrSquare.ofRect(shape.asRect().scale(2)) : RectOrSquare.ofSquare(shape.asSquare().scale(2));
+        return temp.isRect() ? temp.asRect().area() : temp.asSquare().area();
+    }
+
+    public static void run() {
+        RectOrSquare s = RectOrSquare.ofSquare(new Square(3));
+        System.out.println(grown(RectOrSquare.ofSquare(s.asSquare())));
+        s = RectOrSquare.ofRect(new Rect(1, 2));
+        System.out.println(grown(RectOrSquare.ofRect(s.asRect())));
+        System.out.println(grown(RectOrSquare.ofSquare(new Square(1))) + grown(RectOrSquare.ofRect(new Rect(2, 5))));
+    }
+}
+
+class Square {
+    public int side;
+
+    public Square(int side) {
+        this.side = side;
+    }
+
+    public Square scale(int k) {
+        return new Square(this.side * k);
+    }
+
+    public int area() {
+        return this.side * this.side;
+    }
+}
+
+class Rect {
+    public int w;
+    public int h;
+
+    public Rect(int w, int h) {
+        this.w = w;
+        this.h = h;
+    }
+
+    public Rect scale(int k) {
+        return new Rect(this.w * k, this.h * k);
+    }
+
+    public int area() {
+        return this.w * this.h;
+    }
+}
+
+class RectOrSquare {
+    private int tag;
+    private Rect rectValue;
+    private Square squareValue;
+
+    public static RectOrSquare ofRect(Rect value) {
+        final RectOrSquare result = new RectOrSquare();
+        result.tag = 0;
+        result.rectValue = value;
+        return result;
+    }
+
+    public static RectOrSquare ofSquare(Square value) {
+        final RectOrSquare result = new RectOrSquare();
+        result.tag = 1;
+        result.squareValue = value;
+        return result;
+    }
+
+    public boolean isRect() {
+        return this.tag == 0;
+    }
+
+    public boolean isSquare() {
+        return this.tag == 1;
+    }
+
+    public Rect asRect() {
+        return this.rectValue;
+    }
+
+    public Square asSquare() {
+        return this.squareValue;
+    }
+}

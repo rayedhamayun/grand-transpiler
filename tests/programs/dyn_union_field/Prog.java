@@ -1,7 +1,7 @@
 class Cell {
-    String content = "0";
+    Object content = 0;
 
-    void put(String value) {
+    void put(Object value) {
         content = value;
     }
 
@@ -16,7 +16,7 @@ public class Prog {
         System.out.println(cell.show());
         cell.put("text");
         System.out.println(cell.show());
-        cell.put("" + 42);
+        cell.put(42);
         System.out.println(cell.show());
     }
 }

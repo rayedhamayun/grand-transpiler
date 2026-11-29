@@ -1,10 +1,9 @@
 public class Prog {
-    static String present(int value) {
-        return value != 0 ? "present" : "empty";
-    }
-
-    static String present(String value) {
-        return !value.equals("") ? "present" : "empty";
+    static String present(Object value) {
+        if (value instanceof Integer) {
+            return (Integer) value != 0 ? "present" : "empty";
+        }
+        return !((String) value).equals("") ? "present" : "empty";
     }
 
     public static void run() {

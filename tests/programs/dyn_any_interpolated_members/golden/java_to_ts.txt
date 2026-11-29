@@ -1,0 +1,23 @@
+export class Point {
+    x: number = 0;
+    y: number = 0;
+
+    constructor(x: number, y: number) {
+        this.x = x;
+        this.y = y;
+    }
+
+    sum(): number {
+        return this.x + this.y;
+    }
+}
+
+export function run(): void {
+    const p: any = new Point(3, 9);
+    let label: any = "pt";
+    const point: Point = (p as Point);
+    console.log(label + "(" + point.x + ", " + point.y + ") sums to " + point.sum());
+    point.x = point.x * 2;
+    label = label + "2";
+    console.log(label + ": " + (point.x + point.y) + " and " + (point.sum() > 20 ? "big" : "small"));
+}

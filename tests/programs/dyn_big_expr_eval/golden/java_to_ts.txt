@@ -1,0 +1,181 @@
+function checkedCast<T>(value: object | null, type: abstract new (...args: never[]) => T): T {
+    if (value !== null && !(value instanceof type)) {
+        throw new TypeError("cannot cast to " + type.name);
+    }
+    return value as T;
+}
+
+export abstract class Expr {
+}
+
+export class Num extends Expr {
+    value: number = 0;
+
+    constructor(value: number) {
+        super();
+        this.value = value;
+    }
+}
+
+export class Str extends Expr {
+    text: string = "";
+
+    constructor(text: string) {
+        super();
+        this.text = text;
+    }
+}
+
+export class Add extends Expr {
+    left: Expr | null = null;
+    right: Expr | null = null;
+
+    constructor(left: Expr, right: Expr) {
+        super();
+        this.left = left;
+        this.right = right;
+    }
+}
+
+export class Mul extends Expr {
+    left: Expr | null = null;
+    right: Expr | null = null;
+
+    constructor(left: Expr, right: Expr) {
+        super();
+        this.left = left;
+        this.right = right;
+    }
+}
+
+export class Neg extends Expr {
+    inner: Expr | null = null;
+
+    constructor(inner: Expr) {
+        super();
+        this.inner = inner;
+    }
+}
+
+export class Ref extends Expr {
+    name: string = "";
+
+    constructor(name: string) {
+        super();
+        this.name = name;
+    }
+}
+
+export class Let extends Expr {
+    name: string = "";
+    value: Expr | null = null;
+    body: Expr | null = null;
+
+    constructor(name: string, value: Expr, body: Expr) {
+        super();
+        this.name = name;
+        this.value = value;
+        this.body = body;
+    }
+}
+
+export class Binding {
+    name: string = "";
+    value: any = null;
+    next: Binding | null = null;
+
+    constructor(name: string, value: any, next: Binding) {
+        this.name = name;
+        this.value = value;
+        this.next = next;
+    }
+}
+
+export function lookup(env: Binding, name: string): any {
+    for (let b = env; b !== null; b = b.next) {
+        if (b.name === name) {
+            return b.value;
+        }
+    }
+    return 0;
+}
+
+export function evaluate(e: Expr, env: Binding): any {
+    if (e instanceof Num) {
+        return checkedCast(e, Num).value;
+    }
+    if (e instanceof Str) {
+        return checkedCast(e, Str).text;
+    }
+    if (e instanceof Add) {
+        const l: any = evaluate(checkedCast(e, Add).left, env);
+        const r: any = evaluate(checkedCast(e, Add).right, env);
+        if (typeof l === "number" && typeof r === "number") {
+            return l + r;
+        }
+        return "" + l + r;
+    }
+    if (e instanceof Mul) {
+        return evaluate(checkedCast(e, Mul).left, env) * evaluate(checkedCast(e, Mul).right, env);
+    }
+    if (e instanceof Neg) {
+        return -evaluate(checkedCast(e, Neg).inner, env);
+    }
+    if (e instanceof Ref) {
+        return lookup(env, checkedCast(e, Ref).name);
+    }
+    const let_ = checkedCast(e, Let);
+    return evaluate(let_.body, new Binding(let_.name, evaluate(let_.value, env), env));
+}
+
+export function show(e: Expr): string {
+    if (e instanceof Num) {
+        return "" + checkedCast(e, Num).value;
+    }
+    if (e instanceof Str) {
+        return "'" + checkedCast(e, Str).text + "'";
+    }
+    if (e instanceof Add) {
+        return "(" + show(checkedCast(e, Add).left) + " + " + show(checkedCast(e, Add).right) + ")";
+    }
+    if (e instanceof Mul) {
+        return show(checkedCast(e, Mul).left) + " * " + show(checkedCast(e, Mul).right);
+    }
+    if (e instanceof Neg) {
+        return "-" + show(checkedCast(e, Neg).inner);
+    }
+    if (e instanceof Ref) {
+        return checkedCast(e, Ref).name;
+    }
+    const let_ = checkedCast(e, Let);
+    return "let " + let_.name + " = " + show(let_.value) + " in " + show(let_.body);
+}
+
+export function size(e: Expr): number {
+    if (e instanceof Add) {
+        return 1 + size(checkedCast(e, Add).left) + size(checkedCast(e, Add).right);
+    }
+    if (e instanceof Mul) {
+        return 1 + size(checkedCast(e, Mul).left) + size(checkedCast(e, Mul).right);
+    }
+    if (e instanceof Neg) {
+        return 1 + size(checkedCast(e, Neg).inner);
+    }
+    if (e instanceof Let) {
+        return 1 + size(checkedCast(e, Let).value) + size(checkedCast(e, Let).body);
+    }
+    return 1;
+}
+
+export function report(e: Expr): void {
+    console.log(show(e) + " => " + evaluate(e, null) + " [" + size(e) + " nodes]");
+}
+
+export function run(): void {
+    report(new Let("x", new Num(6), new Add(new Mul(new Ref("x"), new Num(7)), new Neg(new Ref("x")))));
+    report(new Add(new Str("n="), new Let("y", new Num(2), new Mul(new Ref("y"), new Ref("y")))));
+    report(new Add(new Add(new Num(1), new Num(2)), new Str("!")));
+    report(new Let("a", new Str("hi"), new Add(new Ref("a"), new Ref("a"))));
+    report(new Let("x", new Num(1), new Let("x", new Add(new Ref("x"), new Num(10)), new Mul(new Ref("x"), new Ref("x")))));
+    report(new Add(new Ref("unbound"), new Num(5)));
+}

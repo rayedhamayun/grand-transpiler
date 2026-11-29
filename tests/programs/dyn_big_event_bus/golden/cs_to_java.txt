@@ -1,0 +1,210 @@
+public class Prog {
+    public static void run() {
+        Bus bus = new Bus();
+        Logger log = new Logger();
+        Thermostat thermo = new Thermostat();
+        Pager pager = new Pager();
+        bus.subscribe(LoggerOrPagerOrThermostat.ofLogger(log));
+        bus.subscribe(LoggerOrPagerOrThermostat.ofThermostat(thermo));
+        bus.subscribe(LoggerOrPagerOrThermostat.ofPager(pager));
+        System.out.println("23:");
+        bus.publish(IntOrStringOrAlert.ofInt(23));
+        System.out.println("boot:");
+        bus.publish(IntOrStringOrAlert.ofString("boot"));
+        System.out.println("minor alert:");
+        bus.publish(IntOrStringOrAlert.ofAlert(new Alert(1, "disk 80%")));
+        System.out.println("major alert:");
+        bus.publish(IntOrStringOrAlert.ofAlert(new Alert(3, "disk full")));
+        thermo.target = 25;
+        System.out.println("18:");
+        bus.publish(IntOrStringOrAlert.ofInt(18));
+        System.out.println("reset:");
+        bus.publish(IntOrStringOrAlert.ofString("reset"));
+        System.out.println(log.lines + " " + pager.pages + " " + bus.published + " " + thermo.target);
+    }
+}
+
+class Alert {
+    public int level;
+    public String text;
+
+    public Alert(int level, String text) {
+        this.level = level;
+        this.text = text;
+    }
+}
+
+class Logger {
+    public int lines = 0;
+
+    public String handle(IntOrStringOrAlert evt) {
+        this.lines++;
+        if (evt.isString()) {
+            return "log: " + evt.asString();
+        }
+        if (evt.isInt()) {
+            return "log: reading " + evt.asInt();
+        }
+        return "log: alert " + evt.asAlert().text;
+    }
+}
+
+class Thermostat {
+    public int target = 20;
+
+    public String handle(IntOrStringOrAlert evt) {
+        if (evt.isInt()) {
+            int diff = evt.asInt() - this.target;
+            return diff > 0 ? "cool by " + diff : diff < 0 ? "heat by " + -diff : "steady";
+        }
+        if (evt.isString() && evt.asString().equals("reset")) {
+            this.target = 20;
+            return "target reset";
+        }
+        return "ignored";
+    }
+}
+
+class Pager {
+    public int pages = 0;
+
+    public String handle(IntOrStringOrAlert evt) {
+        if (evt.isAlert() && evt.asAlert().level > 2) {
+            this.pages++;
+            return "page #" + this.pages + ": " + evt.asAlert().text;
+        }
+        return "quiet";
+    }
+}
+
+class Subscription {
+    public LoggerOrPagerOrThermostat handler;
+    public Subscription next;
+
+    public Subscription(LoggerOrPagerOrThermostat handler, Subscription next) {
+        this.handler = handler;
+        this.next = next;
+    }
+}
+
+class Bus {
+    public Subscription subs = null;
+    public int published = 0;
+
+    public void subscribe(LoggerOrPagerOrThermostat h) {
+        this.subs = new Subscription(h, this.subs);
+    }
+
+    public void publish(IntOrStringOrAlert evt) {
+        this.published++;
+        Subscription s = this.subs;
+        while (s != null) {
+            System.out.println("  " + (s.handler.isLogger() ? s.handler.asLogger().handle(evt) : s.handler.isPager() ? s.handler.asPager().handle(evt) : s.handler.asThermostat().handle(evt)));
+            s = s.next;
+        }
+    }
+}
+
+class IntOrStringOrAlert {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+    private Alert alertValue;
+
+    public static IntOrStringOrAlert ofInt(int value) {
+        final IntOrStringOrAlert result = new IntOrStringOrAlert();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrAlert ofString(String value) {
+        final IntOrStringOrAlert result = new IntOrStringOrAlert();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrAlert ofAlert(Alert value) {
+        final IntOrStringOrAlert result = new IntOrStringOrAlert();
+        result.tag = 2;
+        result.alertValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public boolean isAlert() {
+        return this.tag == 2;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Alert asAlert() {
+        return this.alertValue;
+    }
+}
+
+class LoggerOrPagerOrThermostat {
+    private int tag;
+    private Logger loggerValue;
+    private Pager pagerValue;
+    private Thermostat thermostatValue;
+
+    public static LoggerOrPagerOrThermostat ofLogger(Logger value) {
+        final LoggerOrPagerOrThermostat result = new LoggerOrPagerOrThermostat();
+        result.tag = 0;
+        result.loggerValue = value;
+        return result;
+    }
+
+    public static LoggerOrPagerOrThermostat ofPager(Pager value) {
+        final LoggerOrPagerOrThermostat result = new LoggerOrPagerOrThermostat();
+        result.tag = 1;
+        result.pagerValue = value;
+        return result;
+    }
+
+    public static LoggerOrPagerOrThermostat ofThermostat(Thermostat value) {
+        final LoggerOrPagerOrThermostat result = new LoggerOrPagerOrThermostat();
+        result.tag = 2;
+        result.thermostatValue = value;
+        return result;
+    }
+
+    public boolean isLogger() {
+        return this.tag == 0;
+    }
+
+    public boolean isPager() {
+        return this.tag == 1;
+    }
+
+    public boolean isThermostat() {
+        return this.tag == 2;
+    }
+
+    public Logger asLogger() {
+        return this.loggerValue;
+    }
+
+    public Pager asPager() {
+        return this.pagerValue;
+    }
+
+    public Thermostat asThermostat() {
+        return this.thermostatValue;
+    }
+}

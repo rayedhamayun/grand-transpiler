@@ -6,11 +6,7 @@ public class Prog
     {
         for (int i = 0; i < 3; i++)
         {
-            dynamic v = i * 10;
-            if (i == 1)
-            {
-                v = "one";
-            }
+            dynamic v = i == 1 ? (dynamic)"one" : (dynamic)(i * 10);
             Console.WriteLine("value " + v);
         }
     }

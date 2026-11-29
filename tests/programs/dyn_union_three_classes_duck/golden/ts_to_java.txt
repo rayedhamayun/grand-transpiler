@@ -1,0 +1,120 @@
+public class Prog {
+    public static CircleOrSquareOrTriangle make(int i) {
+        if (i % 3 == 0) {
+            return CircleOrSquareOrTriangle.ofCircle(new Circle(i + 1));
+        }
+        if (i % 3 == 1) {
+            return CircleOrSquareOrTriangle.ofSquare(new Square(i));
+        }
+        return CircleOrSquareOrTriangle.ofTriangle(new Triangle(i, 4));
+    }
+
+    public static void run() {
+        for (int i = 0; i < 6; i++) {
+            final CircleOrSquareOrTriangle shape = make(i);
+            System.out.println((shape.isCircle() ? shape.asCircle().name() : shape.isSquare() ? shape.asSquare().name() : shape.asTriangle().name()) + " " + (shape.isCircle() ? shape.asCircle().area() : shape.isSquare() ? shape.asSquare().area() : shape.asTriangle().area()));
+        }
+    }
+}
+
+class Circle {
+    public int r;
+
+    public Circle(int r) {
+        this.r = r;
+    }
+
+    public int area() {
+        return 3 * this.r * this.r;
+    }
+
+    public String name() {
+        return "circle";
+    }
+}
+
+class Square {
+    public int side;
+
+    public Square(int side) {
+        this.side = side;
+    }
+
+    public int area() {
+        return this.side * this.side;
+    }
+
+    public String name() {
+        return "square";
+    }
+}
+
+class Triangle {
+    public int base;
+    public int height;
+
+    public Triangle(int base, int height) {
+        this.base = base;
+        this.height = height;
+    }
+
+    public int area() {
+        return this.base * this.height / 2;
+    }
+
+    public String name() {
+        return "triangle";
+    }
+}
+
+class CircleOrSquareOrTriangle {
+    private int tag;
+    private Circle circleValue;
+    private Square squareValue;
+    private Triangle triangleValue;
+
+    public static CircleOrSquareOrTriangle ofCircle(Circle value) {
+        final CircleOrSquareOrTriangle result = new CircleOrSquareOrTriangle();
+        result.tag = 0;
+        result.circleValue = value;
+        return result;
+    }
+
+    public static CircleOrSquareOrTriangle ofSquare(Square value) {
+        final CircleOrSquareOrTriangle result = new CircleOrSquareOrTriangle();
+        result.tag = 1;
+        result.squareValue = value;
+        return result;
+    }
+
+    public static CircleOrSquareOrTriangle ofTriangle(Triangle value) {
+        final CircleOrSquareOrTriangle result = new CircleOrSquareOrTriangle();
+        result.tag = 2;
+        result.triangleValue = value;
+        return result;
+    }
+
+    public boolean isCircle() {
+        return this.tag == 0;
+    }
+
+    public boolean isSquare() {
+        return this.tag == 1;
+    }
+
+    public boolean isTriangle() {
+        return this.tag == 2;
+    }
+
+    public Circle asCircle() {
+        return this.circleValue;
+    }
+
+    public Square asSquare() {
+        return this.squareValue;
+    }
+
+    public Triangle asTriangle() {
+        return this.triangleValue;
+    }
+}

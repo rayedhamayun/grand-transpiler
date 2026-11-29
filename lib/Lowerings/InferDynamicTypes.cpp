@@ -21,6 +21,7 @@
 // typed value is expected gives it that type, and arithmetic other than `+`
 // makes it an int.
 
+#include "llvm/ADT/ScopeExit.h"
 #include "grand/Core/Transpiler.h"
 #include "grand/Lowerings/IRHelpers.h"
 #include "grand/Lowerings/Lowerings.h"
@@ -44,6 +45,13 @@ struct TypeSet {
   bool null = false;
 
   bool insert(Type type) {
+    // A union adds what it may hold.
+    if (auto unionType = dyn_cast<UnionType>(type)) {
+      bool changed = false;
+      for (Type alternative : unionType.getAlternatives())
+        changed |= insert(alternative);
+      return changed;
+    }
     if (isa<NullType>(type)) {
       bool changed = !null;
       null = true;
@@ -92,6 +100,8 @@ public:
     do {
       do {
         changed = false;
+        // Narrowing may depend on sets that are still growing.
+        narrowed.clear();
         module.walk([&](Operation *op) { transfer(op); });
         unifyOverrides();
       } while (changed);
@@ -108,7 +118,59 @@ public:
     if (failed(replaceDynamicOps()) || failed(convertAtUses()))
       return failure();
     removePlaceholderNulls();
+    foldLiteralLogic();
     return success(!errors);
+  }
+
+  // `x && true` and `x || false` are `x`: a test that folded to a constant
+  // leaves nothing to check.
+  void foldLiteralLogic() {
+    SmallVector<Operation *> ops;
+    module.walk([&](Operation *op) {
+      if (isa<LogicalAndOp, LogicalOrOp>(op))
+        ops.push_back(op);
+    });
+    for (Operation *op : ops) {
+      std::optional<bool> rhs = literalOf(op->getRegion(0));
+      if (rhs && *rhs == isa<LogicalAndOp>(op)) {
+        op->getResult(0).replaceAllUsesWith(op->getOperand(0));
+        op->erase();
+      }
+    }
+
+    // A dynamic `a && b` became `a ? b : a`; for a bool `a` it is `a && b`
+    // again, and `a ? a : b` is `a || b`.
+    SmallVector<TernaryOp> ternaries;
+    module.walk([&](TernaryOp op) {
+      if (isa<BoolType>(op.getType()))
+        ternaries.push_back(op);
+    });
+    auto readsAgain = [](Region &region, LoadOp first) {
+      Block &block = region.front();
+      if (block.getOperations().size() != 2)
+        return false;
+      auto load = dyn_cast<LoadOp>(block.front());
+      return load && sameLocation(load.getRef(), first.getRef()) &&
+             cast<RegionResultOp>(block.back()).getValue() == load.getResult();
+    };
+    for (TernaryOp op : ternaries) {
+      auto first = op.getCond().getDefiningOp<LoadOp>();
+      if (!first)
+        continue;
+      OpBuilder builder(op);
+      Operation *logical = nullptr;
+      if (readsAgain(op.getElseRegion(), first)) {
+        logical = LogicalAndOp::create(builder, op.getLoc(), op.getType(), op.getCond());
+        logical->getRegion(0).takeBody(op.getThenRegion());
+      } else if (readsAgain(op.getThenRegion(), first)) {
+        logical = LogicalOrOp::create(builder, op.getLoc(), op.getType(), op.getCond());
+        logical->getRegion(0).takeBody(op.getElseRegion());
+      }
+      if (logical) {
+        op.getResult().replaceAllUsesWith(logical->getResult(0));
+        op.erase();
+      }
+    }
   }
 
 private:
@@ -305,7 +367,8 @@ private:
         })
         .Case<LoadOp>([&](LoadOp o) {
           TypeSet set = loadSet(o.getRef());
-          if (Narrowing narrowing = narrowedType(o))
+          Narrowing narrowing = narrowedType(o);
+          if (narrowing)
             set = narrow(set, narrowing);
           flowIntoValue(o.getResult(), set);
         })
@@ -317,7 +380,11 @@ private:
         .Case<CompoundAssignOp>([&](CompoundAssignOp o) {
           if (!isa<AnyType>(o.getRef().getType().getPointee()))
             return;
-          TypeSet set = arithmeticSet(o.getKind(), loadSet(o.getRef()), setOf(o.getValue()));
+          TypeSet current = loadSet(o.getRef());
+          Narrowing narrowing = narrowingAt(o, o.getRef());
+          if (narrowing)
+            current = narrow(current, narrowing);
+          TypeSet set = arithmeticSet(o.getKind(), current, setOf(o.getValue()));
           storeInto(o.getRef(), set);
           flowIntoValue(o.getResult(), set);
         })
@@ -391,16 +458,26 @@ private:
   // Narrowing by type tests
   //===--------------------------------------------------------------------===//
 
-  // What a type test proved about a read: that the value holds `tested`, or
-  // that it does not.
+  // What type tests proved about a read: that the value holds `holds`, or
+  // that it holds none of `excluded`.
   struct Narrowing {
-    Type tested;
-    bool holds = true;
-    explicit operator bool() const { return bool(tested); }
+    Type holds;
+    SmallVector<Type, 2> excluded;
+    explicit operator bool() const { return holds || !excluded.empty(); }
   };
 
   // True if two references name the same location: one local, one global, or
   // one field of `this`. Only those can be narrowed.
+  // Two objects that are the same where both are read: `this`, or reads of
+  // the same narrowable location.
+  static bool sameObject(Value a, Value b) {
+    if (a.getDefiningOp<ThisOp>() && b.getDefiningOp<ThisOp>())
+      return true;
+    auto loadA = a.getDefiningOp<LoadOp>(), loadB = b.getDefiningOp<LoadOp>();
+    return loadA && loadB && narrowable(loadA.getRef()) &&
+           sameLocation(loadA.getRef(), loadB.getRef());
+  }
+
   static bool sameLocation(Value a, Value b) {
     if (a == b)
       return true;
@@ -409,25 +486,41 @@ private:
       return globalA.getGlobal() == globalB.getGlobal();
     auto fieldA = a.getDefiningOp<FieldRefOp>(), fieldB = b.getDefiningOp<FieldRefOp>();
     return fieldA && fieldB && fieldA.getField() == fieldB.getField() &&
-           fieldA.getObject().getDefiningOp<ThisOp>() && fieldB.getObject().getDefiningOp<ThisOp>();
+           sameObject(fieldA.getObject(), fieldB.getObject());
   }
 
+  // Locations a type test can narrow: locals, globals, and fields reached
+  // from `this` or from such a location, as TypeScript narrows `s.value`.
   static bool narrowable(Value ref) {
     if (ref.getDefiningOp<VarOp>() || ref.getDefiningOp<GlobalRefOp>())
       return true;
     auto field = ref.getDefiningOp<FieldRefOp>();
-    return field && field.getObject().getDefiningOp<ThisOp>();
+    if (!field)
+      return false;
+    if (field.getObject().getDefiningOp<ThisOp>())
+      return true;
+    auto load = field.getObject().getDefiningOp<LoadOp>();
+    return load && narrowable(load.getRef());
   }
 
+  // True if `op` assigns `ref`, or the object a field location is read from.
   static bool assignsTo(Operation *op, Value ref) {
-    return isa<StoreOp, CompoundAssignOp, IncDecOp>(op) && sameLocation(op->getOperand(0), ref);
+    if (isa<StoreOp, CompoundAssignOp, IncDecOp>(op) && sameLocation(op->getOperand(0), ref))
+      return true;
+    if (auto field = ref.getDefiningOp<FieldRefOp>())
+      if (auto load = field.getObject().getDefiningOp<LoadOp>())
+        return assignsTo(op, load.getRef());
+    return false;
   }
 
-  // True if anything in `region` assigns the location `ref` names.
-  static bool assignsIn(Region &region, Value ref) {
+  // True if anything in `region` other than `except` assigns the location
+  // `ref` names. A compound assignment reads before it writes, so its own
+  // write does not end what was proved about its read.
+  static bool assignsIn(Region &region, Value ref, Operation *except = nullptr) {
     return region
         .walk([&](Operation *op) {
-          return assignsTo(op, ref) ? WalkResult::interrupt() : WalkResult::advance();
+          return op != except && assignsTo(op, ref) ? WalkResult::interrupt()
+                                                    : WalkResult::advance();
         })
         .wasInterrupted();
   }
@@ -463,42 +556,171 @@ private:
     return false;
   }
 
-  // What the type tests around a read of a local prove about it: a test whose
-  // branch contains the read, or an earlier `if (test) return ...;` in an
-  // enclosing block. The variable must not be assigned in between.
-  Narrowing narrowedType(LoadOp load) {
-    auto found = narrowed.find(load);
+  static void addTest(Narrowing &result, Type type, bool holds) {
+    if (holds) {
+      // A type an enclosing test ruled out cannot be held here: the code is
+      // unreachable, and only what the tests proved applies.
+      if (!result.holds && !llvm::is_contained(result.excluded, type))
+        result.holds = type;
+    } else if (!llvm::is_contained(result.excluded, type)) {
+      result.excluded.push_back(type);
+    }
+  }
+
+  static Value regionValue(Region &region) {
+    if (region.empty() || region.front().empty())
+      return Value();
+    auto result = dyn_cast<RegionResultOp>(region.front().back());
+    return result ? result.getValue() : Value();
+  }
+
+  // Records what `condition` being `whenTrue` proves about the location `ref`:
+  // through `!`, both sides of a true `&&`, and both sides of a false `||`.
+  static void collectTests(Value condition, Value ref, bool whenTrue, Narrowing &result) {
+    if (!condition)
+      return;
+    while (auto negation = condition.getDefiningOp<NotOp>()) {
+      condition = negation.getValue();
+      whenTrue = !whenTrue;
+    }
+    if (auto is = condition.getDefiningOp<DynIsOp>()) {
+      auto tested = is.getValue().getDefiningOp<LoadOp>();
+      if (tested && sameLocation(tested.getRef(), ref))
+        addTest(result, is.getTested(), whenTrue);
+    } else if (auto compare = condition.getDefiningOp<DynBinaryOp>();
+               compare && (compare.getKind() == "eq" || compare.getKind() == "ne")) {
+      // `x !== null` true, or `x === null` false, rules out null.
+      auto isNull = [](Value value) { return bool(value.getDefiningOp<NullLitOp>()); };
+      Value other = isNull(compare.getRhs()) ? compare.getLhs()
+                    : isNull(compare.getLhs()) ? compare.getRhs()
+                                               : Value();
+      auto tested = other ? other.getDefiningOp<LoadOp>() : nullptr;
+      bool equal = compare.getKind() == "eq";
+      if (tested && sameLocation(tested.getRef(), ref) && equal != whenTrue)
+        addTest(result, NullType::get(compare.getContext()), false);
+    } else if (auto both = condition.getDefiningOp<LogicalAndOp>(); both && whenTrue) {
+      collectTests(both.getLhs(), ref, true, result);
+      collectTests(regionValue(both.getRhs()), ref, true, result);
+    } else if (auto either = condition.getDefiningOp<LogicalOrOp>(); either && !whenTrue) {
+      collectTests(either.getLhs(), ref, false, result);
+      collectTests(regionValue(either.getRhs()), ref, false, result);
+    }
+  }
+
+  static bool containsBreakOp(Region &region) {
+    bool found = false;
+    region.walk<WalkOrder::PreOrder>([&](Operation *op) {
+      if (isa<WhileOp, DoWhileOp, ForOp>(op))
+        return WalkResult::skip();
+      if (isa<BreakOp>(op)) {
+        found = true;
+        return WalkResult::interrupt();
+      }
+      return WalkResult::advance();
+    });
+    return found;
+  }
+
+  // The type a value stored by `op` has, if it is one known type.
+  Type storedType(Value value) {
+    TypeSet stored = setOf(value);
+    return stored.types.size() == 1 && !stored.null ? stored.types.front() : Type();
+  }
+
+  Narrowing narrowedType(LoadOp load) { return narrowingAt(load, load.getRef()); }
+
+  // The type of the value a region stores into `ref` last, if that store is
+  // at the top of the region and the value has one known type.
+  Type lastStoredType(Region &region, Value ref) {
+    if (region.empty())
+      return Type();
+    for (Operation &op : llvm::reverse(region.front())) {
+      if (!assigns(&op, ref))
+        continue;
+      auto store = dyn_cast<StoreOp>(op);
+      return store && sameLocation(store.getRef(), ref) ? storedType(store.getValue()) : Type();
+    }
+    return Type();
+  }
+
+  // What the code before `at` proves about the location `ref`, walking out
+  // from `at`:
+  //  - a branch guarded by a type test (if, ?:, && and || sides, while body);
+  //  - an earlier `if (test)` whose branch leaves, for the code after it;
+  //  - an earlier `while (test)` without break, for the code after it;
+  //  - the value stored just before, in straight-line code.
+  // An assignment before `at`, or anywhere in a loop around it, ends the walk.
+  // Computed before the tests are rewritten, and remembered.
+  Narrowing narrowingAt(Operation *at, Value ref) {
+    auto found = narrowed.find(at);
     if (found != narrowed.end())
       return found->second;
     Narrowing result;
-    Value ref = load.getRef();
     if (narrowable(ref)) {
-      for (Operation *op = load; op && !result;) {
-        // An earlier if in this block that leaves when its test is true (or
-        // false) proves the opposite for the code after it.
-        for (Operation *before = op->getPrevNode(); before && !result;
+      bool stop = false;
+      for (Operation *op = at; op && !result.holds && !stop;) {
+        for (Operation *before = op->getPrevNode(); before && !result.holds;
              before = before->getPrevNode()) {
-          if (assigns(before, ref))
-            break;
-          auto ifOp = dyn_cast<IfOp>(before);
-          auto test = ifOp ? testOf(ifOp.getCond(), ref) : std::nullopt;
-          if (!test)
+          if (auto ifOp = dyn_cast<IfOp>(before)) {
+            if (regionExits(ifOp.getThenRegion()) && !assignsIn(ifOp.getElseRegion(), ref)) {
+              collectTests(ifOp.getCond(), ref, false, result);
+              continue;
+            }
+            if (regionExits(ifOp.getElseRegion()) && !assignsIn(ifOp.getThenRegion(), ref)) {
+              collectTests(ifOp.getCond(), ref, true, result);
+              continue;
+            }
+            // `if (x === null) { x = 10; }`: either the test failed, or the
+            // branch stored a value, so what both rule out is ruled out.
+            if (!assignsIn(ifOp.getElseRegion(), ref))
+              if (Type stored = lastStoredType(ifOp.getThenRegion(), ref)) {
+                Narrowing failed;
+                collectTests(ifOp.getCond(), ref, false, failed);
+                for (Type excluded : failed.excluded)
+                  if (!passes(stored, excluded))
+                    addTest(result, excluded, false);
+                stop = true;
+                break;
+              }
+          }
+          if (auto loop = dyn_cast<WhileOp>(before); loop && !containsBreakOp(loop.getBodyRegion())) {
+            // The loop ends when its condition is false.
+            collectTests(regionValue(loop.getCondRegion()), ref, false, result);
+            if (assignsIn(loop.getBodyRegion(), ref)) {
+              stop = true;
+              break;
+            }
             continue;
-          if (regionExits(ifOp.getThenRegion()))
-            result = {test->first, !test->second};
-          else if (regionExits(ifOp.getElseRegion()))
-            result = {test->first, test->second};
+          }
+          if (auto store = dyn_cast<StoreOp>(before); store && sameLocation(store.getRef(), ref)) {
+            if (Type type = storedType(store.getValue()))
+              addTest(result, type, true);
+            stop = true;
+            break;
+          }
+          if (auto var = dyn_cast<VarOp>(before); var && var.getRef() == ref) {
+            if (var.getInit() && !var.getIsParam())
+              if (Type type = storedType(var.getInit()))
+                addTest(result, type, true);
+            stop = true;
+            break;
+          }
+          if (assigns(before, ref)) {
+            stop = true;
+            break;
+          }
         }
-        if (result)
+        if (result.holds || stop)
           break;
 
         Region *region = op->getParentRegion();
         Operation *parent = region ? region->getParentOp() : nullptr;
         if (!parent || isa<FuncOp>(parent))
           break;
-        // The branch the read is in runs when the condition is `whenTrue`.
+        // The region the read is in runs when `condition` is `whenTrue`.
         Value condition;
         bool whenTrue = true;
+        bool loop = false;
         if (auto ifOp = dyn_cast<IfOp>(parent)) {
           condition = ifOp.getCond();
           whenTrue = region == &ifOp.getThenRegion();
@@ -510,51 +732,106 @@ private:
         } else if (auto either = dyn_cast<LogicalOrOp>(parent)) {
           condition = either.getLhs();
           whenTrue = false;
-        } else if (auto loop = dyn_cast<WhileOp>(parent)) {
-          // The body runs when the condition held; its value is the last op.
-          if (region == &loop.getBodyRegion() && !assignsIn(*region, ref))
-            condition = cast<RegionResultOp>(loop.getCondRegion().front().back()).getValue();
+        } else if (auto whileOp = dyn_cast<WhileOp>(parent)) {
+          loop = true;
+          // The condition is tested again before every pass of the body.
+          if (region == &whileOp.getBodyRegion())
+            condition = regionValue(whileOp.getCondRegion());
+        } else if (isa<DoWhileOp, ForLoopOp, ForOp>(parent)) {
+          loop = true;
         }
-        if (condition && !assignsIn(*region, ref))
-          if (auto test = testOf(condition, ref))
-            result = {test->first, test->second == whenTrue};
-        // `typeof x === "number" && x < 4` as a loop condition guards the body.
-        if (!result && condition)
-          if (auto both = condition.getDefiningOp<LogicalAndOp>(); both && whenTrue)
-            if (auto test = testOf(both.getLhs(), ref); test && test->second)
-              result = {test->first, true};
+        // A loop's condition and body run again after the body: what holds
+        // before the loop no longer does once anything in it assigns.
+        if (loop && assigns(parent, ref)) {
+          // The while condition is tested before every pass, so it still
+          // guards the body.
+          if (auto whileOp = dyn_cast<WhileOp>(parent); whileOp && region == &whileOp.getBodyRegion())
+            collectTests(condition, ref, whenTrue, result);
+          break;
+        }
+        collectTests(condition, ref, whenTrue, result);
         op = parent;
       }
     }
-    narrowed[load] = result;
+    narrowed[at] = result;
     return result;
   }
 
-  // What a value in `set` can be once a test for `tested` has passed, or
-  // failed when `holds` is false.
-  TypeSet narrow(const TypeSet &set, Narrowing narrowing) {
-    TypeSet out;
-    ClassOp wanted = classNamed(module, narrowing.tested);
-    for (Type type : set.types) {
-      ClassOp cls = classNamed(module, type);
-      bool passes = type == narrowing.tested || (cls && wanted && cls.isSubclassOf(wanted));
-      if (!narrowing.holds) {
-        if (!passes)
-          out.insert(type);
-      } else if (passes) {
-        out.insert(type);
-      } else if (cls && wanted && wanted.isSubclassOf(cls)) {
-        out.insert(narrowing.tested);
-      }
+  // True if a value of `type` passes a test for `tested`.
+  bool passes(Type type, Type tested) {
+    ClassOp cls = classNamed(module, type), wanted = classNamed(module, tested);
+    return type == tested || (cls && wanted && cls.isSubclassOf(wanted));
+  }
+
+  // True if failed tests for `excluded` rule out a value of `type`: it
+  // passes one of them, or it is an abstract class whose every concrete
+  // subclass does.
+  bool ruledOut(Type type, ArrayRef<Type> excluded) {
+    if (llvm::any_of(excluded, [&](Type tested) { return passes(type, tested); }))
+      return true;
+    ClassOp cls = classNamed(module, type);
+    if (!cls || !cls.getIsAbstract())
+      return false;
+    bool any = false;
+    for (ClassOp other : module.getOps<ClassOp>()) {
+      if (other == cls || other.getIsAbstract() || !other.isSubclassOf(cls))
+        continue;
+      any = true;
+      if (llvm::none_of(excluded, [&](Type tested) { return passes(other.getInstanceType(), tested); }))
+        return false;
     }
-    // A value that fails the test may still be null; one that passes is not.
-    if (set.null && !narrowing.holds)
-      out.null = true;
+    return any;
+  }
+
+  // What a value in `set` can be once the tests of `narrowing` are known.
+  TypeSet narrow(const TypeSet &set, const Narrowing &narrowing) {
+    TypeSet out;
+    if (narrowing.holds) {
+      ClassOp wanted = classNamed(module, narrowing.holds);
+      for (Type type : set.types) {
+        ClassOp cls = classNamed(module, type);
+        if (passes(type, narrowing.holds))
+          out.insert(type);
+        else if (cls && wanted && wanted.isSubclassOf(cls))
+          out.insert(narrowing.holds);
+      }
+      return out;
+    }
+    for (Type type : set.types)
+      if (!ruledOut(type, narrowing.excluded))
+        out.insert(type);
+    // A value that fails a type test may still be null, unless a test for
+    // null failed.
+    out.null = set.null && !llvm::is_contained(narrowing.excluded, Type(NullType::get(context)));
     return out;
   }
 
-  // Gives a narrowed read the type its test proved: an alternative of a
-  // union, or a derived class of an object.
+  // True if a use of `value` needs a member, or a conversion, that `base`
+  // lacks, so a narrowed read must be downcast for it.
+  bool needsDerived(Value value, ClassOp base) {
+    for (Operation *user : value.getUsers()) {
+      if (auto call = dyn_cast<DynCallOp>(user); call && call.getReceiver() == value) {
+        if (!findMethod(base, call.getMethod(), call.getArgs().size()))
+          return true;
+      } else if (auto field = dyn_cast<DynFieldRefOp>(user); field && field.getObject() == value) {
+        FieldOp found;
+        for (ClassOp owner = base; owner && !found; owner = owner.getBaseClass())
+          found = dyn_cast_or_null<FieldOp>(SymbolTable::lookupSymbolIn(owner, field.getFieldAttr()));
+        if (!found)
+          return true;
+      } else if (auto convert = dyn_cast<FromDynamicOp>(user)) {
+        if (classNamed(module, convert.getType()) != base)
+          return true;
+      } else if (!isa<DynBinaryOp, DynTruthyOp, DynIsOp, ToStringOp>(user)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Gives a narrowed read the type its tests proved: an alternative of a
+  // union, or a derived class of an object. A union with several alternatives
+  // left keeps its type, and branches on it skip the ruled-out ones.
   void applyNarrowing(LoadOp load) {
     Narrowing narrowing = narrowedType(load);
     Type type = load.getType();
@@ -563,20 +840,37 @@ private:
     Type target;
     if (auto unionType = dyn_cast<UnionType>(type)) {
       if (narrowing.holds) {
-        target = unionType.contains(narrowing.tested) ? narrowing.tested : Type();
+        if (unionType.contains(narrowing.holds)) {
+          target = narrowing.holds;
+        } else if (ClassOp wanted = classNamed(module, narrowing.holds)) {
+          // A Dog in a union that holds an Animal: get the Animal, then the Dog.
+          for (Type alternative : unionType.getAlternatives())
+            if (ClassOp cls = classNamed(module, alternative); cls && wanted.isSubclassOf(cls)) {
+              OpBuilder::InsertionGuard guard(builder);
+              builder.setInsertionPointAfter(load);
+              Value held = UnionGetOp::create(builder, load.getLoc(), alternative, load);
+              bool derived = needsDerived(load.getResult(), cls);
+              Value value = derived ? Value(DowncastOp::create(builder, load.getLoc(),
+                                                               narrowing.holds, held))
+                                    : held;
+              load.getResult().replaceAllUsesExcept(value, held.getDefiningOp());
+              return;
+            }
+        }
       } else {
-        // Ruling one alternative out narrows only if one remains.
         SmallVector<Type> rest;
         for (Type alternative : unionType.getAlternatives())
-          if (alternative != narrowing.tested)
+          if (!ruledOut(alternative, narrowing.excluded))
             rest.push_back(alternative);
         if (rest.size() == 1)
           target = rest.front();
+        else if (rest.size() < unionType.getAlternatives().size())
+          possible[load.getResult()] = rest;
       }
     } else if (narrowing.holds) {
-      ClassOp from = classNamed(module, type), to = classNamed(module, narrowing.tested);
-      if (from && to && from != to && to.isSubclassOf(from))
-        target = narrowing.tested;
+      ClassOp from = classNamed(module, type), to = classNamed(module, narrowing.holds);
+      if (from && to && from != to && to.isSubclassOf(from) && needsDerived(load.getResult(), from))
+        target = narrowing.holds;
     }
     if (!target || target == type)
       return;
@@ -591,6 +885,25 @@ private:
   //===--------------------------------------------------------------------===//
   // Types from uses
   //===--------------------------------------------------------------------===//
+
+  // The loads of a slot.
+  SmallVector<Operation *> slotLoads(Operation *slot) {
+    SmallVector<Operation *> loads;
+    auto collect = [&](Value ref) {
+      for (Operation *user : ref.getUsers())
+        if (isa<LoadOp>(user))
+          loads.push_back(user);
+    };
+    if (auto var = dyn_cast<VarOp>(slot)) {
+      collect(var.getRef());
+    } else {
+      module.walk([&](Operation *op) {
+        if (isa<GlobalRefOp, FieldRefOp>(op) && slotOf(op->getResult(0)) == slot)
+          collect(op->getResult(0));
+      });
+    }
+    return loads;
+  }
 
   // The ops that read a slot's value or update it in place.
   SmallVector<Operation *> slotUses(Operation *slot) {
@@ -617,7 +930,7 @@ private:
   // The topmost class that has every member in `methods` and `fields`, or null
   // if no class has them all, or several unrelated classes do.
   Type classWithMembers(const std::vector<std::pair<std::string, unsigned>> &methods,
-                        const std::set<std::string> &fields) {
+                        const std::set<std::string> &fields, Operation *slot) {
     SmallVector<ClassOp> candidates;
     for (ClassOp cls : module.getOps<ClassOp>()) {
       bool all = true;
@@ -630,6 +943,11 @@ private:
                   isa<FieldOp>(SymbolTable::lookupSymbolIn(owner, StringAttr::get(context, name)));
         all = all && found;
       }
+      // The class must also support what is done with the results, along
+      // chains such as `x.child().value`.
+      if (all)
+        for (Operation *use : slotLoads(slot))
+          all = all && supportsUses(cls.getInstanceType(), use->getResult(0));
       if (all)
         candidates.push_back(cls);
     }
@@ -637,6 +955,35 @@ private:
       if (llvm::all_of(candidates, [&](ClassOp other) { return other.isSubclassOf(top); }))
         return top.getInstanceType();
     return nullptr;
+  }
+
+  // True if a value of class `type` supports every member used on `value`,
+  // following chains such as `x.child().child().value`.
+  bool supportsUses(Type type, Value value, unsigned depth = 0) {
+    if (depth > 8)
+      return true;
+    ClassOp cls = classNamed(module, type);
+    for (Operation *user : value.getUsers()) {
+      if (auto call = dyn_cast<DynCallOp>(user); call && call.getReceiver() == value) {
+        FuncOp method = cls ? findMethod(cls, call.getMethod(), call.getArgs().size()) : nullptr;
+        if (!method)
+          return false;
+        if (!method.getResultTypes().empty() &&
+            !supportsUses(method.getResultTypes().front(), call.getResult(), depth + 1))
+          return false;
+      } else if (auto field = dyn_cast<DynFieldRefOp>(user); field && field.getObject() == value) {
+        FieldOp found;
+        for (ClassOp owner = cls; owner && !found; owner = owner.getBaseClass())
+          found = dyn_cast_or_null<FieldOp>(SymbolTable::lookupSymbolIn(owner, field.getFieldAttr()));
+        if (!found)
+          return false;
+        for (Operation *fieldUser : field->getUsers())
+          if (auto load = dyn_cast<LoadOp>(fieldUser))
+            if (!supportsUses(found.getType(), load.getResult(), depth + 1))
+              return false;
+      }
+    }
+    return true;
   }
 
   // The type the uses of `slot` imply, or null if they imply none or several.
@@ -676,7 +1023,7 @@ private:
       }
     }
     if (!methods.empty() || !fields.empty()) {
-      Type cls = classWithMembers(methods, fields);
+      Type cls = classWithMembers(methods, fields, slot);
       if (!cls)
         return nullptr;
       hints.push_back(cls);
@@ -786,14 +1133,24 @@ private:
       problem = "is never given a value";
       return nullptr;
     }
-    bool allClasses = !set.types.empty() &&
-                      llvm::all_of(set.types, [](Type t) { return isa<ClassType>(t); });
-    if (set.types.size() == 1 && (!set.null || allClasses))
-      return set.types.front();
-    if (allClasses)
-      if (Type base = commonBase(set.types))
-        return base;
-    SmallVector<Type, 4> alternatives(set.types.begin(), set.types.end());
+    // Classes with a common base class are that base class: a Dog or a Cat
+    // or a number is an Animal or a number.
+    SmallVector<Type, 4> types(set.types.begin(), set.types.end());
+    for (bool merged = true; merged;) {
+      merged = false;
+      for (size_t i = 0; i < types.size() && !merged; ++i)
+        for (size_t j = i + 1; j < types.size() && !merged; ++j)
+          if (isa<ClassType>(types[i]) && isa<ClassType>(types[j]))
+            if (Type base = commonBase({types[i], types[j]})) {
+              types[i] = base;
+              types.erase(types.begin() + j);
+              merged = true;
+            }
+    }
+    bool allClasses = llvm::all_of(types, [](Type t) { return isa<ClassType>(t); });
+    if (types.size() == 1 && (!set.null || allClasses))
+      return types.front();
+    SmallVector<Type, 4> alternatives(types.begin(), types.end());
     if (set.null)
       alternatives.push_back(NullType::get(context));
     return UnionType::get(context, alternatives);
@@ -872,7 +1229,67 @@ private:
           error(op, "cannot infer the type of this dynamic value: it " + problem);
       }
     });
+    widenClassUnions();
     return success(!errors);
+  }
+
+  // Unions of classes whose classes another such union also holds become
+  // that union: an expression tree's fields, parameters and results then
+  // share one type, as a hand-written base class would give them, instead of
+  // each holding the exact classes that flow into it and converting between
+  // them. Other unions keep their types: a wider one could hold a value that
+  // an operation on them does not support.
+  void widenClassUnions() {
+    auto objectsOf = [](UnionType unionType) {
+      SmallVector<Type> objects;
+      for (Type alternative : unionType.getAlternatives())
+        if (!isa<NullType>(alternative))
+          objects.push_back(alternative);
+      return objects;
+    };
+    auto classOnly = [&](Type type) -> UnionType {
+      auto unionType = dyn_cast_or_null<UnionType>(type);
+      if (!unionType)
+        return nullptr;
+      for (Type alternative : objectsOf(unionType))
+        if (!isa<ClassType>(alternative))
+          return nullptr;
+      return unionType;
+    };
+    SmallVector<UnionType> unions;
+    auto collect = [&](Type type) {
+      if (UnionType unionType = classOnly(type))
+        unions.push_back(unionType);
+    };
+    for (auto &entry : slotTypes)
+      collect(entry.second);
+    for (auto &entry : resultTypes)
+      collect(entry.second);
+    for (auto &entry : valueTypes)
+      collect(entry.second);
+    auto widen = [&](Type type) -> Type {
+      UnionType unionType = classOnly(type);
+      if (!unionType)
+        return type;
+      SmallVector<Type> held = objectsOf(unionType), best = held;
+      for (UnionType other : unions) {
+        SmallVector<Type> objects = objectsOf(other);
+        if (objects.size() > best.size() &&
+            llvm::all_of(held, [&](Type t) { return llvm::is_contained(objects, t); }))
+          best = objects;
+      }
+      if (best.size() == held.size())
+        return type;
+      if (unionType.contains(NullType::get(context)))
+        best.push_back(NullType::get(context));
+      return UnionType::get(context, best);
+    };
+    for (auto &entry : slotTypes)
+      entry.second = widen(entry.second);
+    for (auto &entry : resultTypes)
+      entry.second = widen(entry.second);
+    for (auto &entry : valueTypes)
+      entry.second = widen(entry.second);
   }
 
   //===--------------------------------------------------------------------===//
@@ -1059,6 +1476,38 @@ private:
     Type from = value.getType();
     if (from == to)
       return value;
+    // A null literal is null of any type that can hold null.
+    if (auto none = value.getDefiningOp<NullLitOp>(); none && value.hasOneUse()) {
+      auto target = dyn_cast<UnionType>(to);
+      if (isa<ClassType>(to) || (target && target.contains(NullType::get(context)))) {
+        value.setType(to);
+        return value;
+      }
+    }
+    // A union-valued ternary used only here: each arm converts its own value,
+    // rather than building one union and converting it again.
+    if (auto ternary = value.getDefiningOp<TernaryOp>();
+        ternary && isa<UnionType>(from) && isa<UnionType>(to) && value.hasOneUse()) {
+      for (Region *region : {&ternary.getThenRegion(), &ternary.getElseRegion()}) {
+        auto result = cast<RegionResultOp>(region->front().back());
+        OpBuilder::InsertionGuard guard(builder);
+        builder.setInsertionPoint(result);
+        Value arm = result.getValue();
+        // A union arm built for the ternary is unwrapped first.
+        if (auto wrap = arm.getDefiningOp<UnionWrapOp>(); wrap && arm.hasOneUse()) {
+          Value inner = wrap.getValue();
+          result->setOperand(0, inner);
+          wrap.erase();
+          arm = inner;
+        }
+        Value converted = convert(location, arm, to);
+        if (!converted)
+          return nullptr;
+        result->setOperand(0, converted);
+      }
+      value.setType(to);
+      return value;
+    }
     if (isa<NullType>(from)) {
       auto target = dyn_cast<UnionType>(to);
       if (!isa<ClassType>(to) && !(target && target.contains(from)))
@@ -1082,6 +1531,12 @@ private:
           if (ClassOp cls = classNamed(module, alternative); cls && fromClass.isSubclassOf(cls))
             return UnionWrapOp::create(builder, location, to,
                                        UpcastOp::create(builder, location, alternative, value));
+      if (auto source = dyn_cast<UnionType>(from)) {
+        SmallVector<Type> withNull(source.getAlternatives());
+        withNull.push_back(NullType::get(context));
+        if (!source.contains(NullType::get(context)) && UnionType::get(context, withNull) == target)
+          return UnionWidenOp::create(builder, location, to, value);
+      }
       if (auto source = dyn_cast<UnionType>(from))
         return branch(location, value, to, value.getDefiningOp() ? value.getDefiningOp() : nullptr,
                       [&](Type, Value alternative) { return convert(location, alternative, to); });
@@ -1092,7 +1547,18 @@ private:
         warnUnchecked(location);
         return UnionGetOp::create(builder, location, to, value);
       }
-      return nullptr;
+      // A union of classes, all derived from `to`, as `to`.
+      SmallVector<Type> alternatives = possibleFor(value);
+      bool allDerive = llvm::all_of(alternatives, [&](Type alternative) {
+        ClassOp cls = classNamed(module, alternative);
+        return cls && toClass && cls.isSubclassOf(toClass);
+      });
+      if (!allDerive)
+        return nullptr;
+      if (alternatives.size() == 1)
+        return convert(location, UnionGetOp::create(builder, location, alternatives[0], value), to);
+      return branch(location, value, to, value.getDefiningOp(),
+                    [&](Type, Value held) { return convert(location, held, to); });
     }
     return nullptr;
   }
@@ -1113,7 +1579,11 @@ private:
   // error.
   Value branch(Location location, Value value, Type resultType, Operation *at,
                const std::function<Value(Type, Value)> &arm) {
-    auto alternatives = cast<UnionType>(value.getType()).getAlternatives();
+    // Tests that guard this read may have ruled some alternatives out.
+    SmallVector<Type> alternatives(cast<UnionType>(value.getType()).getAlternatives());
+    auto narrowedTo = possible.find(value);
+    if (narrowedTo != possible.end())
+      alternatives = narrowedTo->second;
     auto again = reusable(value, at ? at : value.getDefiningOp() ? value.getDefiningOp()
                                                                    : module.getOperation());
     if (!again)
@@ -1148,6 +1618,11 @@ private:
       }
       if (Value simpler = simplifyCondition(location, test, *thenRegion, *elseRegion))
         return simpler;
+      // `test ? null : null` is null.
+      if (onlyNull(*thenRegion) && onlyNull(*elseRegion)) {
+        test.getDefiningOp()->erase();
+        return NullLitOp::create(builder, location, resultType);
+      }
       return builder.create(state)->getResult(0);
     };
     return build(0);
@@ -1173,6 +1648,24 @@ private:
       dead.insert(&op);
     }
     return literal.getValue();
+  }
+
+  // True if a region computes null and nothing else that matters.
+  static bool onlyNull(Region &region) {
+    Block &block = region.front();
+    auto result = dyn_cast<RegionResultOp>(block.back());
+    if (!result || !result.getValue().getDefiningOp<NullLitOp>())
+      return false;
+    llvm::SmallPtrSet<Operation *, 8> dead;
+    for (Operation &op : llvm::reverse(block)) {
+      if (&op == result || &op == result.getValue().getDefiningOp())
+        continue;
+      bool unused = llvm::all_of(op.getUsers(), [&](Operation *user) { return dead.contains(user); });
+      if (!unused || !(isDiscardable(&op) || isa<UnionGetOp>(op)))
+        return false;
+      dead.insert(&op);
+    }
+    return true;
   }
 
   // `!test`, flipping a comparison rather than wrapping it.
@@ -1219,6 +1712,58 @@ private:
     return nullptr;
   }
 
+  // Whether dyn_binary's `kind` is defined on values of types `a` and `b`.
+  static bool supportsBinary(StringRef kind, Type a, Type b) {
+    if (kind == "eq" || kind == "ne")
+      return true;
+    if (kind == "add" && (isa<StringType>(a) || isa<StringType>(b)))
+      return true;
+    // Null takes part in arithmetic as a number: 0 in TypeScript, null in C#.
+    auto numeric = [](Type type) { return isa<IntType>(type) || isa<NullType>(type); };
+    return numeric(a) && numeric(b);
+  }
+
+  // The alternatives of a union operand that the operator is defined on, with
+  // `other` as the other operand's alternatives. When only some are, the
+  // operator assumes the value holds one of them, as TypeScript and C# would
+  // fail on the others, and warns. Returns the previous narrowing to restore.
+  std::optional<SmallVector<Type>> assumeSupported(Location location, StringRef kind, Value value,
+                                                   ArrayRef<Type> other, bool isLeft) {
+    SmallVector<Type> alternatives = possibleFor(value), supported;
+    for (Type alternative : alternatives)
+      if (llvm::any_of(other, [&](Type held) {
+            return isLeft ? supportsBinary(kind, alternative, held)
+                          : supportsBinary(kind, held, alternative);
+          }))
+        supported.push_back(alternative);
+    if (supported.empty() || supported.size() == alternatives.size())
+      return std::nullopt;
+    auto found = possible.find(value);
+    std::optional<SmallVector<Type>> previous;
+    if (found != possible.end())
+      previous = found->second;
+    else
+      previous = SmallVector<Type>();
+    warnUnchecked(location);
+    possible[value] = supported;
+    return previous;
+  }
+
+  void restorePossible(Value value, const std::optional<SmallVector<Type>> &previous) {
+    if (!previous)
+      return;
+    if (previous->empty())
+      possible.erase(value);
+    else
+      possible[value] = *previous;
+  }
+
+  SmallVector<Type> alternativesOf(Value value) {
+    if (isa<UnionType>(value.getType()))
+      return possibleFor(value);
+    return {value.getType()};
+  }
+
   // An operator on two values of known types, as dyn_binary defines it.
   Value typedBinary(Operation *op, StringRef kind, Value lhs, Value rhs) {
     Location location = op->getLoc();
@@ -1227,6 +1772,22 @@ private:
       Type resultType = isArithmetic(kind) ? valueTypes.lookup(op->getResult(0)) : boolType();
       if (!resultType)
         return nullptr;
+      // A union that may hold null holds it only as itself, never as a null
+      // object, so comparing with null is its null test.
+      bool isEquality = kind == "eq" || kind == "ne";
+      Value unionSide = isa<UnionType>(left) ? lhs : rhs;
+      Type otherType = isa<UnionType>(left) ? right : left;
+      if (isEquality && isa<NullType>(otherType) &&
+          cast<UnionType>(unionSide.getType()).contains(NullType::get(context))) {
+        Value test = UnionIsOp::create(builder, location, boolType(), unionSide,
+                                       TypeAttr::get(NullType::get(context)));
+        return kind == "eq" ? test : Value(NotOp::create(builder, location, boolType(), test));
+      }
+      Value narrowed = isa<UnionType>(left) ? lhs : rhs;
+      auto previous = assumeSupported(location, kind, narrowed,
+                                      alternativesOf(isa<UnionType>(left) ? rhs : lhs),
+                                      isa<UnionType>(left));
+      auto restore = llvm::make_scope_exit([&] { restorePossible(narrowed, previous); });
       // Branch on the left first; each arm then branches on the right.
       if (isa<UnionType>(left)) {
         auto otherAgain = reusable(rhs, op);
@@ -1257,6 +1818,11 @@ private:
     if (!isEquality && (isa<NullType>(left) || isa<NullType>(right))) {
       if (!nullIsZero)
         return isArithmetic(kind) ? nullValue(location) : boolLiteral(location, false);
+      // `null + x` is `x`.
+      if (kind == "add" && isa<NullType>(left) && isa<IntType>(right))
+        return rhs;
+      if (kind == "add" && isa<NullType>(right) && isa<IntType>(left))
+        return lhs;
       if (isa<NullType>(left))
         lhs = intLiteral(builder, location, 0);
       if (isa<NullType>(right))
@@ -1303,9 +1869,19 @@ private:
   Value typeTest(Operation *op, Value value, Type tested) {
     Location location = op->getLoc();
     Type type = value.getType();
-    if (isa<UnionType>(type))
+    if (auto unionType = dyn_cast<UnionType>(type)) {
+      // A test for exactly one alternative, which no other alternative passes,
+      // is the union's own test.
+      bool only = llvm::count_if(unionType.getAlternatives(),
+                                 [&](Type alternative) { return passes(alternative, tested); }) == 1;
+      // A union that may be null is tested for null first, as its test
+      // is a method of it.
+      bool mayBeNull = llvm::is_contained(possibleFor(value), Type(NullType::get(context)));
+      if (only && unionType.contains(tested) && !mayBeNull)
+        return UnionIsOp::create(builder, location, boolType(), value, TypeAttr::get(tested));
       return branch(location, value, boolType(), op,
                     [&](Type, Value held) { return typeTest(op, held, tested); });
+    }
     if (isa<NullType>(type))
       return boolLiteral(location, false);
     ClassOp held = classNamed(module, type), wanted = classNamed(module, tested);
@@ -1350,14 +1926,37 @@ private:
 
   // A union whose alternatives are all classes, or null after reporting why
   // `member` cannot be used on it.
+  // The alternatives a union value can still hold where it is used.
+  SmallVector<Type> possibleFor(Value value) {
+    auto found = possible.find(value);
+    if (found != possible.end())
+      return found->second;
+    auto alternatives = cast<UnionType>(value.getType()).getAlternatives();
+    return SmallVector<Type>(alternatives.begin(), alternatives.end());
+  }
+
   UnionType unionOfClasses(Operation *op, Value receiver, StringRef member) {
     auto unionType = cast<UnionType>(receiver.getType());
-    for (Type alternative : unionType.getAlternatives())
-      if (!isa<ClassType>(alternative)) {
-        error(op, "'" + member.str() + "' is used on a dynamic value that may hold " +
-                      describe(unionType) + "; it is only supported on objects");
-        return nullptr;
-      }
+    SmallVector<Type> objects;
+    bool others = false;
+    for (Type alternative : possibleFor(receiver)) {
+      // Using a member of null fails in every language, so the value is not
+      // null here; nor is it a number or string, which have no members but a
+      // string's length.
+      if (isa<ClassType>(alternative))
+        objects.push_back(alternative);
+      else if (!isa<NullType>(alternative))
+        others = true;
+    }
+    bool stringMember = member == "length" || member == "Length";
+    if (objects.empty() || (others && stringMember)) {
+      error(op, "'" + member.str() + "' is used on a dynamic value that may hold " +
+                    describe(unionType) + "; it is only supported on objects");
+      return nullptr;
+    }
+    if (others)
+      warnUnchecked(op->getLoc());
+    possible[receiver] = objects;
     return unionType;
   }
 
@@ -1380,6 +1979,8 @@ private:
     UnionType unionType = unionOfClasses(o, o.getReceiver(), name);
     if (!unionType)
       return failure();
+    keepClassesWith(o, o.getReceiver(),
+                    [&](ClassOp cls) { return bool(findMethod(cls, name, arity)); });
     std::vector<std::function<Value()>> args;
     for (Value arg : o.getArgs()) {
       auto again = reusable(arg, o);
@@ -1417,7 +2018,7 @@ private:
     auto again = reusable(o.getReceiver(), o);
     if (!again)
       return failure();
-    auto alternatives = unionType.getAlternatives();
+    SmallVector<Type> alternatives = possibleFor(o.getReceiver());
     std::function<bool(size_t)> chain = [&](size_t index) -> bool {
       Type alternative = alternatives[index];
       auto body = [&]() {
@@ -1444,11 +2045,60 @@ private:
     return success();
   }
 
+  // The field `name` declared in `cls` or a base of it, and the class that
+  // declares it.
+  std::pair<FieldOp, ClassOp> fieldIn(ClassOp cls, StringAttr name) {
+    for (ClassOp owner = cls; owner; owner = owner.getBaseClass())
+      if (auto field = dyn_cast_or_null<FieldOp>(SymbolTable::lookupSymbolIn(owner, name)))
+        return {field, owner};
+    return {};
+  }
+
+  // Keeps the class alternatives of `receiver` that have the member: using
+  // it on another class fails in the source, so the value is assumed to hold
+  // one of them, with a warning. False if none has it.
+  bool keepClassesWith(Operation *op, Value receiver, function_ref<bool(ClassOp)> has) {
+    SmallVector<Type> alternatives = possibleFor(receiver), kept;
+    for (Type alternative : alternatives)
+      if (has(classNamed(module, alternative)))
+        kept.push_back(alternative);
+    if (kept.empty())
+      return false;
+    if (kept.size() < alternatives.size()) {
+      warnUnchecked(op->getLoc());
+      possible[receiver] = kept;
+    }
+    return true;
+  }
+
   // Reads of `x.f` where x may hold objects of unrelated classes.
   LogicalResult fieldOfUnion(DynFieldRefOp o) {
     UnionType unionType = unionOfClasses(o, o.getObject(), o.getField());
     if (!unionType)
       return failure();
+    keepClassesWith(o, o.getObject(),
+                    [&](ClassOp cls) { return bool(fieldIn(cls, o.getFieldAttr()).first); });
+    // Classes that share the class declaring the field: one field, which
+    // can also be assigned.
+    SmallVector<Type> held = possibleFor(o.getObject());
+    ClassOp owner = fieldIn(classNamed(module, held.front()), o.getFieldAttr()).second;
+    if (owner && llvm::all_of(held, [&](Type alternative) {
+          return fieldIn(classNamed(module, alternative), o.getFieldAttr()).second == owner;
+        })) {
+      Value object = held.size() == 1
+                         ? Value(UnionGetOp::create(builder, o.getLoc(), held.front(), o.getObject()))
+                         : convert(o.getLoc(), o.getObject(), owner.getInstanceType());
+      if (!object)
+        return failure();
+      object = convert(o.getLoc(), object, owner.getInstanceType());
+      FieldOp field = fieldIn(owner, o.getFieldAttr()).first;
+      auto ref = FieldRefOp::create(builder, o.getLoc(), RefType::get(context, field.getType()),
+                                    object, o.getField());
+      for (Operation *user : o->getUsers())
+        if (isa<LoadOp, CompoundAssignOp, IncDecOp>(user))
+          user->getResult(0).setType(field.getType());
+      return replace(o, ref);
+    }
     for (Operation *user : llvm::make_early_inc_range(o->getUsers())) {
       auto load = dyn_cast<LoadOp>(user);
       if (!load) {
@@ -1458,7 +2108,7 @@ private:
       }
       // The field's type in each class the value may hold.
       TypeSet set;
-      for (Type alternative : unionType.getAlternatives())
+      for (Type alternative : possibleFor(o.getObject()))
         for (ClassOp owner = classNamed(module, alternative); owner;
              owner = owner.getBaseClass())
           if (auto field = dyn_cast_or_null<FieldOp>(
@@ -1541,6 +2191,13 @@ private:
         .Case<DynNegOp>([&](DynNegOp o) {
           if (isa<NullType>(o.getValue().getType()))
             return replace(o, nullIsZero ? intLiteral(builder, location, 0) : nullValue(location));
+          // A union with an int: negating assumes it holds the int.
+          if (auto unionType = dyn_cast<UnionType>(o.getValue().getType());
+              unionType && llvm::is_contained(possibleFor(o.getValue()), IntType::get(context, 32))) {
+            warnUnchecked(location);
+            Value held = UnionGetOp::create(builder, location, IntType::get(context, 32), o.getValue());
+            return replace(o, NegOp::create(builder, location, held));
+          }
           if (!isa<IntType>(o.getValue().getType())) {
             error(o, "'-' on a dynamic value that may hold " +
                          describe(o.getValue().getType()) + " is not supported");
@@ -1642,6 +2299,10 @@ private:
           if (isa<UnionType>(target) && o.getKind() != "concat") {
             // x op= y becomes x = x op y, which branches on what x holds.
             Value current = LoadOp::create(builder, location, target, o.getRef());
+            // Inside a branch that tested x, the read sees what the test proved.
+            Narrowing narrowing = narrowingAt(o, o.getRef());
+            if (narrowing.holds && cast<UnionType>(target).contains(narrowing.holds))
+              current = UnionGetOp::create(builder, location, narrowing.holds, current);
             Value result = typedBinary(o, o.getKind(), current, o.getValue());
             if (!result)
               return failure();
@@ -1791,6 +2452,9 @@ private:
 
   llvm::DenseMap<Value, TypeSet> values;
   llvm::DenseMap<Operation *, TypeSet> slots;
+  // Narrowed reads of unions and the alternatives they can still hold, when
+  // several remain.
+  llvm::DenseMap<Value, SmallVector<Type>> possible;
   // Reads of a local and what a type test proved about them.
   llvm::DenseMap<Operation *, Narrowing> narrowed;
   // Slots whose type came from their uses, not from values stored in them.

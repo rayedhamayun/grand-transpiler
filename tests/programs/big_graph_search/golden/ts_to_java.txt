@@ -1,0 +1,158 @@
+public class Prog {
+    public static void run() {
+        final Graph g = new Graph();
+        g.connect("a", "b").connect("b", "c").connect("c", "d").connect("a", "e").connect("e", "d").connect("d", "f");
+        g.connect("x", "y").connect("y", "z");
+        g.node("solo");
+        g.bfs("a");
+        String dists = "";
+        GraphNode n = g.nodes;
+        while (n != null) {
+            dists = n.name + ":" + n.dist + " " + dists;
+            n = n.next;
+        }
+        System.out.println(dists);
+        System.out.println(g.path("a", "f"));
+        System.out.println(g.path("b", "e"));
+        System.out.println(g.path("c", "z"));
+        System.out.println(g.path("z", "x"));
+        System.out.println(g.components() + "of " + g.count);
+    }
+}
+
+class Edge {
+    public GraphNode to;
+    public Edge next;
+
+    public Edge(GraphNode to, Edge next) {
+        this.to = to;
+        this.next = next;
+    }
+}
+
+class GraphNode {
+    public String name;
+    public Edge edges = null;
+    public int dist = -1;
+    public GraphNode via = null;
+    public int group = 0;
+    public GraphNode next;
+
+    public GraphNode(String name, GraphNode next) {
+        this.name = name;
+        this.next = next;
+    }
+}
+
+class QueueCell {
+    public GraphNode node;
+    public QueueCell next = null;
+
+    public QueueCell(GraphNode node) {
+        this.node = node;
+    }
+}
+
+class Graph {
+    public GraphNode nodes = null;
+    public int count = 0;
+
+    public GraphNode node(String name) {
+        GraphNode n = this.nodes;
+        while (n != null) {
+            if (n.name.equals(name)) {
+                return n;
+            }
+            n = n.next;
+        }
+        this.nodes = new GraphNode(name, this.nodes);
+        this.count++;
+        return this.nodes;
+    }
+
+    public Graph connect(String a, String b) {
+        final GraphNode x = this.node(a);
+        final GraphNode y = this.node(b);
+        x.edges = new Edge(y, x.edges);
+        y.edges = new Edge(x, y.edges);
+        return this;
+    }
+
+    public void reset() {
+        GraphNode n = this.nodes;
+        while (n != null) {
+            n.dist = -1;
+            n.via = null;
+            n = n.next;
+        }
+    }
+
+    public void bfs(String start) {
+        this.reset();
+        final GraphNode s = this.node(start);
+        s.dist = 0;
+        QueueCell head = new QueueCell(s);
+        QueueCell tail = head;
+        while (head != null) {
+            final GraphNode at = head.node;
+            head = head.next;
+            Edge e = at.edges;
+            while (e != null) {
+                if (e.to.dist == -1) {
+                    e.to.dist = at.dist + 1;
+                    e.to.via = at;
+                    final QueueCell cell = new QueueCell(e.to);
+                    if (head == null) {
+                        head = cell;
+                    } else {
+                        tail.next = cell;
+                    }
+                    tail = cell;
+                }
+                e = e.next;
+            }
+        }
+    }
+
+    public String path(String from, String to) {
+        this.bfs(from);
+        GraphNode n = this.node(to);
+        if (n.dist == -1) {
+            return "no path from " + from + " to " + to;
+        }
+        String out = "";
+        while (n != null) {
+            out = n.name + (out.equals("") ? "" : "-" + out);
+            n = n.via;
+        }
+        return out;
+    }
+
+    public int mark(GraphNode n, int group) {
+        if (n.group != 0) {
+            return 0;
+        }
+        n.group = group;
+        int size = 1;
+        Edge e = n.edges;
+        while (e != null) {
+            size += this.mark(e.to, group);
+            e = e.next;
+        }
+        return size;
+    }
+
+    public String components() {
+        int groups = 0;
+        String sizes = "";
+        GraphNode n = this.nodes;
+        while (n != null) {
+            if (n.group == 0) {
+                groups++;
+                sizes = sizes + this.mark(n, groups) + " ";
+            }
+            n = n.next;
+        }
+        return groups + " groups: " + sizes;
+    }
+}

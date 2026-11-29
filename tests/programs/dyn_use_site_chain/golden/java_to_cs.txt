@@ -1,0 +1,39 @@
+using System;
+
+public class Prog
+{
+    public static int read(Root root)
+    {
+        return root.child().child().value;
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(new Root().child().child().value);
+    }
+}
+
+public class Leaf
+{
+    public int value = 42;
+}
+
+public class Branch
+{
+    public Leaf leaf = new Leaf();
+
+    public Leaf child()
+    {
+        return this.leaf;
+    }
+}
+
+public class Root
+{
+    public Branch branch = new Branch();
+
+    public Branch child()
+    {
+        return this.branch;
+    }
+}

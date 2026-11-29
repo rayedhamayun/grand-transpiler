@@ -1,21 +1,32 @@
-export function show(value: string): string {
+export function show(value: any): string {
     return "[" + value + "]";
 }
 
+export function bump(value: any): any {
+    if (typeof value === "number") {
+        return value + 1;
+    }
+    return value + 1;
+}
+
 export function run(): void {
-    let number = 41;
-    console.log(show("" + number));
-    number = number + 1;
-    console.log(number);
-    let text = "forty";
-    console.log(show(text));
-    text = text + 1;
-    console.log(text);
-    if (text === "forty1") {
+    let item: any = 41;
+    console.log(show(item));
+    item = bump(item);
+    console.log(item);
+    item = "forty";
+    console.log(show(item));
+    item = bump(item);
+    console.log(item);
+    if (item === "forty1") {
         console.log("text now");
     }
-    const flag = "set";
-    if (flag !== "") {
+    let flag: any = 0;
+    if (typeof flag === "number" ? flag !== 0 : flag !== "") {
+        console.log("never");
+    }
+    flag = "set";
+    if (typeof flag === "number" ? flag !== 0 : flag !== "") {
         console.log("truthy " + flag);
     }
 }

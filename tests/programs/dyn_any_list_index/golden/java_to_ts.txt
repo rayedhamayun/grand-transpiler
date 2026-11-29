@@ -1,0 +1,30 @@
+export class Node {
+    value: number = 0;
+    next: any = null;
+
+    constructor(value: number, next: any) {
+        this.value = value;
+        this.next = next;
+    }
+}
+
+export function at(list: any, index: any): any {
+    let i: any = 0;
+    while (list !== null && i < index) {
+        list = (list as Node).next;
+        i = i + 1;
+    }
+    return list === null ? -1 : (list as Node).value;
+}
+
+export function run(): void {
+    const list: any = new Node(10, new Node(20, new Node(30, null)));
+    let i: any = 0;
+    let line = "";
+    while (i < 5) {
+        line = line + at(list, i) + " ";
+        i = i + 1;
+    }
+    console.log(line);
+    console.log(at(list, 1) + at(list, 2));
+}

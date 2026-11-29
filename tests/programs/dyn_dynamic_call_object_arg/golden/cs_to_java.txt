@@ -1,0 +1,27 @@
+public class Prog {
+    public static void run() {
+        Station station = new Station();
+        Counter counter = new Counter();
+        counter.tick();
+        System.out.println(station.attach(counter));
+        System.out.println(station.attached.count);
+    }
+}
+
+class Counter {
+    public int count = 0;
+
+    public int tick() {
+        this.count = this.count + 1;
+        return this.count;
+    }
+}
+
+class Station {
+    public Counter attached = new Counter();
+
+    public int attach(Counter c) {
+        this.attached = c;
+        return c.tick();
+    }
+}

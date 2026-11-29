@@ -1,0 +1,49 @@
+public class Prog {
+    public static Shape create(String kind) {
+        if (kind.equals("rect")) {
+            return new Rect(3, 4);
+        }
+        return new Dot();
+    }
+
+    public static void run() {
+        final Shape a = create("rect");
+        final Shape b = create("dot");
+        System.out.println(a.report());
+        System.out.println(b.report());
+        System.out.println(a.area() + b.area());
+    }
+}
+
+abstract class Shape {
+    public abstract int area();
+
+    public String report() {
+        return "area " + this.area();
+    }
+}
+
+class Rect extends Shape {
+    public int w;
+    public int h;
+
+    public Rect(int w, int h) {
+        this.w = w;
+        this.h = h;
+    }
+
+    @Override
+    public int area() {
+        return this.w * this.h;
+    }
+}
+
+class Dot extends Shape {
+    public Dot() {
+    }
+
+    @Override
+    public int area() {
+        return 0;
+    }
+}

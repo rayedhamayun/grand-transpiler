@@ -9,10 +9,10 @@ public class Prog {
         final IntOrString temp_2 = twice(IntOrString.ofString("ab"));
         System.out.println(temp_2.isInt() ? String.valueOf(temp_2.asInt()) : temp_2.asString());
         IntOrString mixed = IntOrString.ofInt(4);
-        mixed = twice(mixed);
+        mixed = twice(IntOrString.ofInt(mixed.asInt()));
         System.out.println(mixed.isInt() ? String.valueOf(mixed.asInt()) : mixed.asString());
         mixed = IntOrString.ofString("x");
-        mixed = twice(mixed);
+        mixed = twice(IntOrString.ofString(mixed.asString()));
         System.out.println(mixed.isInt() ? String.valueOf(mixed.asInt()) : mixed.asString());
     }
 }

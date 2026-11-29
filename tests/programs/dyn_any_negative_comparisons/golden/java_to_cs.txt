@@ -1,0 +1,34 @@
+using System;
+
+public class Prog
+{
+    public static string band(dynamic v)
+    {
+        int n = v;
+        if (n < -3)
+        {
+            return "very low";
+        }
+        if (-n > 0)
+        {
+            return "low";
+        }
+        if (n <= 0)
+        {
+            return "zero";
+        }
+        return n >= 10 ? "high" : "mid";
+    }
+
+    public static void run()
+    {
+        dynamic v = -8;
+        while (v <= 12)
+        {
+            Console.WriteLine(v + " " + band(v));
+            v = v + 4;
+        }
+        dynamic w = 5;
+        Console.WriteLine(band(w) + " " + band(-w));
+    }
+}

@@ -1,0 +1,59 @@
+export class Circle {
+    r: number = 0;
+
+    constructor(r: number) {
+        this.r = r;
+    }
+
+    area(): number {
+        return 3 * this.r * this.r;
+    }
+
+    name(): string {
+        return "circle";
+    }
+}
+
+export class Square {
+    side: number = 0;
+
+    constructor(side: number) {
+        this.side = side;
+    }
+
+    area(): number {
+        return this.side * this.side;
+    }
+
+    name(): string {
+        return "square";
+    }
+}
+
+export class Triangle {
+    base: number = 0;
+    height: number = 0;
+
+    constructor(base: number, height: number) {
+        this.base = base;
+        this.height = height;
+    }
+
+    area(): number {
+        return Math.trunc(this.base * this.height / 2);
+    }
+
+    name(): string {
+        return "triangle";
+    }
+}
+
+export function describe(v: any): string {
+    return v instanceof Circle ? "circle r=" + v.r : v instanceof Square ? "square s=" + v.side : "number " + v;
+}
+
+export function run(): void {
+    console.log(describe(new Circle(4)));
+    console.log(describe(new Square(9)));
+    console.log(describe(12));
+}

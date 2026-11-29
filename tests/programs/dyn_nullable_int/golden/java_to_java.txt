@@ -1,20 +1,32 @@
 public class Prog {
-    public static boolean hasBest = false;
-    public static int best = 0;
+    public static NullableInt best = null;
 
     public static void offer(int score) {
-        if (!hasBest || score > best) {
-            best = score;
-            hasBest = true;
+        if (best == null || score > best.asInt()) {
+            best = NullableInt.ofInt(score);
         }
     }
 
     public static void run() {
-        System.out.println(!hasBest ? "no best yet" : "has best");
+        System.out.println(best == null ? "no best yet" : "has best");
         offer(4);
         offer(11);
         offer(7);
-        System.out.println("best " + best);
-        System.out.println(best * 2);
+        System.out.println("best " + (best == null ? "null" : String.valueOf(best.asInt())));
+        System.out.println(best.asInt() * 2);
+    }
+}
+
+class NullableInt {
+    private int intValue;
+
+    public static NullableInt ofInt(int value) {
+        final NullableInt result = new NullableInt();
+        result.intValue = value;
+        return result;
+    }
+
+    public int asInt() {
+        return this.intValue;
     }
 }

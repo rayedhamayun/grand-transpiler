@@ -1,0 +1,75 @@
+public class Prog {
+    public static String label(StringOrPoint v) {
+        if (v == null) {
+            return "none";
+        }
+        if (v.isPoint()) {
+            return "at " + v.asPoint().x + "/" + v.asPoint().y;
+        }
+        return "named " + v.asString() + " (" + v.asString().length() + ")";
+    }
+
+    public static void run() {
+        StringOrPoint where = null;
+        System.out.println(label(where));
+        where = StringOrPoint.ofString("home");
+        System.out.println(label(StringOrPoint.ofString(where.asString())));
+        where = StringOrPoint.ofPoint(new Point(4, 2));
+        System.out.println(label(StringOrPoint.ofPoint(where.asPoint())));
+        where.asPoint().y = where.asPoint().y * 10;
+        System.out.println(label(StringOrPoint.ofPoint(where.asPoint())));
+    }
+}
+
+class Point {
+    public int x;
+    public int y;
+
+    public Point(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum() {
+        return this.x + this.y;
+    }
+}
+
+class StringOrPoint {
+    private int tag;
+    private String stringValue;
+    private Point pointValue;
+
+    public static StringOrPoint ofString(String value) {
+        final StringOrPoint result = new StringOrPoint();
+        result.tag = 0;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static StringOrPoint ofPoint(Point value) {
+        if (value == null) {
+            return null;
+        }
+        final StringOrPoint result = new StringOrPoint();
+        result.tag = 1;
+        result.pointValue = value;
+        return result;
+    }
+
+    public boolean isString() {
+        return this.tag == 0;
+    }
+
+    public boolean isPoint() {
+        return this.tag == 1;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Point asPoint() {
+        return this.pointValue;
+    }
+}

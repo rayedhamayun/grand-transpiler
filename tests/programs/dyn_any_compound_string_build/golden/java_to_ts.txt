@@ -1,0 +1,12 @@
+export function run(): void {
+    let s: any = "";
+    for (let i = 1; i <= 4; i++) {
+        s = s + i;
+        s = s + (i < 4 ? "," : ";");
+    }
+    console.log(s);
+    const n: any = 2;
+    s = s + n * 3;
+    s = s + ("-" + n);
+    console.log(s + " " + s.length);
+}

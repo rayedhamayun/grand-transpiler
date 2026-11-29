@@ -1,0 +1,40 @@
+using System;
+
+public class Prog
+{
+    public static dynamic state = null;
+
+    public static string report()
+    {
+        if (state == null)
+        {
+            return "unset";
+        }
+        if (state is Counter)
+        {
+            return "count " + state.tick();
+        }
+        return "label " + state;
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(report());
+        state = "ready";
+        Console.WriteLine(report());
+        state = new Counter();
+        Console.WriteLine(report());
+        Console.WriteLine(report());
+    }
+}
+
+public class Counter
+{
+    public int count = 0;
+
+    public int tick()
+    {
+        this.count = this.count + 1;
+        return this.count;
+    }
+}

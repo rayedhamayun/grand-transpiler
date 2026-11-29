@@ -1,0 +1,97 @@
+using System;
+
+public class Prog
+{
+    public static string check(IntOrStringOrPoint v)
+    {
+        return (v.isInt() ? v.asInt() != 0 : v.isString() ? v.asString() != "" : v.asPoint() != null) ? "truthy" : "falsy";
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(check(IntOrStringOrPoint.ofPoint(new Point(0, 0))));
+        Console.WriteLine(check(IntOrStringOrPoint.ofInt(0)));
+        Console.WriteLine(check(IntOrStringOrPoint.ofInt(3)));
+        Console.WriteLine(check(IntOrStringOrPoint.ofString("")));
+        Console.WriteLine(check(IntOrStringOrPoint.ofString("a")));
+    }
+}
+
+public class Point
+{
+    public int x;
+    public int y;
+
+    public Point(int x, int y)
+    {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum()
+    {
+        return this.x + this.y;
+    }
+}
+
+public class IntOrStringOrPoint
+{
+    private int tag;
+    private int intValue;
+    private string stringValue;
+    private Point pointValue;
+
+    public static IntOrStringOrPoint ofInt(int value)
+    {
+        IntOrStringOrPoint result = new IntOrStringOrPoint();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrPoint ofString(string value)
+    {
+        IntOrStringOrPoint result = new IntOrStringOrPoint();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrPoint ofPoint(Point value)
+    {
+        IntOrStringOrPoint result = new IntOrStringOrPoint();
+        result.tag = 2;
+        result.pointValue = value;
+        return result;
+    }
+
+    public bool isInt()
+    {
+        return this.tag == 0;
+    }
+
+    public bool isString()
+    {
+        return this.tag == 1;
+    }
+
+    public bool isPoint()
+    {
+        return this.tag == 2;
+    }
+
+    public int asInt()
+    {
+        return this.intValue;
+    }
+
+    public string asString()
+    {
+        return this.stringValue;
+    }
+
+    public Point asPoint()
+    {
+        return this.pointValue;
+    }
+}

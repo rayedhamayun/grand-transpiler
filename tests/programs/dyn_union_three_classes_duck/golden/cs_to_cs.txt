@@ -1,0 +1,88 @@
+using System;
+
+public class Prog
+{
+    public static dynamic make(int i)
+    {
+        if (i % 3 == 0)
+        {
+            return new Circle(i + 1);
+        }
+        if (i % 3 == 1)
+        {
+            return new Square(i);
+        }
+        return new Triangle(i, 4);
+    }
+
+    public static void run()
+    {
+        for (int i = 0; i < 6; i++)
+        {
+            dynamic shape = make(i);
+            Console.WriteLine(shape.name() + " " + shape.area());
+        }
+    }
+}
+
+public class Circle
+{
+    public int r;
+
+    public Circle(int r)
+    {
+        this.r = r;
+    }
+
+    public int area()
+    {
+        return 3 * this.r * this.r;
+    }
+
+    public string name()
+    {
+        return "circle";
+    }
+}
+
+public class Square
+{
+    public int side;
+
+    public Square(int side)
+    {
+        this.side = side;
+    }
+
+    public int area()
+    {
+        return this.side * this.side;
+    }
+
+    public string name()
+    {
+        return "square";
+    }
+}
+
+public class Triangle
+{
+    public int @base;
+    public int height;
+
+    public Triangle(int @base, int height)
+    {
+        this.@base = @base;
+        this.height = height;
+    }
+
+    public int area()
+    {
+        return this.@base * this.height / 2;
+    }
+
+    public string name()
+    {
+        return "triangle";
+    }
+}

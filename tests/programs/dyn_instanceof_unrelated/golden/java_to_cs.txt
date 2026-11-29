@@ -2,11 +2,19 @@ using System;
 
 public class Prog
 {
+    public static string service(dynamic thing)
+    {
+        if (thing is Robot)
+        {
+            return ((Robot)thing).name() + " " + ((Robot)thing).charge();
+        }
+        return ((Parrot)thing).name() + " fed";
+    }
+
     public static void run()
     {
-        Robot robot = new Robot();
-        Console.WriteLine(robot.name() + " " + robot.charge());
-        Console.WriteLine(new Parrot().name() + " fed");
+        Console.WriteLine(service(new Robot()));
+        Console.WriteLine(service(new Parrot()));
     }
 }
 

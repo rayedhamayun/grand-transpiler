@@ -1,0 +1,19 @@
+export class Stats {
+    hits: any = 0;
+    label: any = "s";
+}
+
+export function run(): void {
+    const o = new Stats();
+    o.hits = o.hits + 1;
+    o.hits = o.hits + 1;
+    o.hits = o.hits + 5;
+    o.hits = o.hits - 1;
+    o.label = o.label + o.hits;
+    console.log(o.hits);
+    console.log(o.label);
+    const t = new Stats();
+    t.hits = t.hits + 10;
+    t.hits = t.hits * 3;
+    console.log(t.hits + o.hits);
+}

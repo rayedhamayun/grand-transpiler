@@ -1,0 +1,30 @@
+public class Prog {
+    public static String same(Point a, Point b) {
+        return a == b ? "same" : "different";
+    }
+
+    public static void run() {
+        final Point a = new Point(1, 2);
+        final Point b = a;
+        final Point c = new Point(1, 2);
+        System.out.println(same(a, b));
+        System.out.println(same(a, c));
+        b.x = 10;
+        System.out.println(a.x + " " + c.x);
+        System.out.println(a != c ? "not c" : "c");
+    }
+}
+
+class Point {
+    public int x;
+    public int y;
+
+    public Point(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum() {
+        return this.x + this.y;
+    }
+}

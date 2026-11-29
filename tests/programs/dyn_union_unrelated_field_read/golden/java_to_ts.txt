@@ -1,0 +1,21 @@
+export class Truck {
+    label: string = "truck";
+    wheels: number = 18;
+}
+
+export class Bike {
+    label: string = "bike";
+    wheels: number = 2;
+}
+
+export function describe(v: any): string {
+    if (v instanceof Truck) {
+        return (v as Truck).label + " on " + (v as Truck).wheels + " wheels";
+    }
+    return (v as Bike).label + " on " + (v as Bike).wheels + " wheels";
+}
+
+export function run(): void {
+    console.log(describe(new Truck()));
+    console.log(describe(new Bike()));
+}

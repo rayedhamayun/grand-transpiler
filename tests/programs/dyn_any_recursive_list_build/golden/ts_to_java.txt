@@ -1,0 +1,37 @@
+public class Prog {
+    public static Node build(int n) {
+        if (n == 0) {
+            return null;
+        }
+        return new Node(n, build(n - 1));
+    }
+
+    public static int total(Node list) {
+        if (list == null) {
+            return 0;
+        }
+        return list.value + total(list.next);
+    }
+
+    public static String render(Node list) {
+        return list == null ? "." : list.value + ">" + render(list.next);
+    }
+
+    public static void run() {
+        final Node list = build(4);
+        System.out.println(total(list));
+        System.out.println(render(list));
+        System.out.println(render(build(0)));
+        System.out.println(total(build(10)));
+    }
+}
+
+class Node {
+    public int value;
+    public Node next;
+
+    public Node(int value, Node next) {
+        this.value = value;
+        this.next = next;
+    }
+}

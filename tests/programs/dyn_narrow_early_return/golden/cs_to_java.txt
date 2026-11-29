@@ -1,6 +1,6 @@
 public class Prog {
     public static String measure(IntOrString v) {
-        if (!v.isInt()) {
+        if (v.isString()) {
             return "text " + v.asString();
         }
         return "doubled " + v.asInt() * 2;

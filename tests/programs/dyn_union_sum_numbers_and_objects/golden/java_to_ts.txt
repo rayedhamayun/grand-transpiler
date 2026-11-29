@@ -1,0 +1,54 @@
+export class Box {
+    value: any = null;
+    next: Box | null = null;
+
+    constructor(value: any, next: Box) {
+        this.value = value;
+        this.next = next;
+    }
+}
+
+export class Coin {
+    cents: number = 0;
+
+    constructor(cents: number) {
+        this.cents = cents;
+    }
+
+    value(): number {
+        return this.cents;
+    }
+}
+
+export class Bill {
+    dollars: number = 0;
+
+    constructor(dollars: number) {
+        this.dollars = dollars;
+    }
+
+    value(): number {
+        return this.dollars * 100;
+    }
+}
+
+export function worth(v: any): number {
+    if (typeof v === "number") {
+        return v;
+    }
+    if (v instanceof Coin) {
+        return (v as Coin).value();
+    }
+    return (v as Bill).value();
+}
+
+export function run(): void {
+    let wallet = new Box(25, new Box(new Coin(10), new Box(new Bill(5), new Box(3, null))));
+    let total = 0;
+    while (wallet !== null) {
+        total += worth(wallet.value);
+        wallet = wallet.next;
+    }
+    console.log(total);
+    console.log(worth(new Bill(2)) - worth(new Coin(1)) - worth(4));
+}

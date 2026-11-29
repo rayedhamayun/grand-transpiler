@@ -1,0 +1,314 @@
+public class Prog {
+    public static IntOrString lookup(Binding env, String name) {
+        while (env != null) {
+            if (env.name.equals(name)) {
+                return env.value;
+            }
+            env = env.next;
+        }
+        return IntOrString.ofInt(0);
+    }
+
+    public static IntOrString evaluate(AddOrLetOrMulOrNegOrNumOrRefOrStr e, Binding env) {
+        if (e.isNum()) {
+            return IntOrString.ofInt(e.asNum().value);
+        }
+        if (e.isStr()) {
+            return IntOrString.ofString(e.asStr().text);
+        }
+        if (e.isAdd()) {
+            final IntOrString temp = evaluate(e.asAdd().left, env);
+            final IntOrString temp_2 = evaluate(e.asAdd().right, env);
+            return temp.isInt() ? temp_2.isInt() ? IntOrString.ofInt(temp.asInt() + temp_2.asInt()) : IntOrString.ofString(temp.asInt() + temp_2.asString()) : temp_2.isInt() ? IntOrString.ofString(temp.asString() + temp_2.asInt()) : IntOrString.ofString(temp.asString() + temp_2.asString());
+        }
+        if (e.isMul()) {
+            final IntOrString temp = evaluate(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofRef(e.asMul().left), env);
+            final IntOrString temp_2 = evaluate(e.asMul().right, env);
+            return IntOrString.ofInt(temp.asInt() * temp_2.asInt());
+        }
+        if (e.isNeg()) {
+            return IntOrString.ofInt(-evaluate(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofRef(e.asNeg().inner), env).asInt());
+        }
+        if (e.isRef()) {
+            return lookup(env, e.asRef().name);
+        }
+        return evaluate(e.asLet().body, new Binding(e.asLet().name, evaluate(e.asLet().value, env), env));
+    }
+
+    public static String show(AddOrLetOrMulOrNegOrNumOrRefOrStr e) {
+        if (e.isNum()) {
+            return "" + e.asNum().value;
+        }
+        if (e.isStr()) {
+            return "'" + e.asStr().text + "'";
+        }
+        if (e.isAdd()) {
+            return "(" + show(e.asAdd().left) + " + " + show(e.asAdd().right) + ")";
+        }
+        if (e.isMul()) {
+            return show(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofRef(e.asMul().left)) + " * " + show(e.asMul().right);
+        }
+        if (e.isNeg()) {
+            return "-" + show(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofRef(e.asNeg().inner));
+        }
+        if (e.isRef()) {
+            return e.asRef().name;
+        }
+        return "let " + e.asLet().name + " = " + show(e.asLet().value) + " in " + show(e.asLet().body);
+    }
+
+    public static int size(AddOrLetOrMulOrNegOrNumOrRefOrStr e) {
+        if (e.isAdd() || e.isMul()) {
+            return 1 + size(e.isAdd() ? e.asAdd().left : AddOrLetOrMulOrNegOrNumOrRefOrStr.ofRef(e.asMul().left)) + size(e.isAdd() ? e.asAdd().right : e.asMul().right);
+        }
+        if (e.isNeg()) {
+            return 1 + size(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofRef(e.asNeg().inner));
+        }
+        if (e.isLet()) {
+            return 1 + size(e.asLet().value) + size(e.asLet().body);
+        }
+        return 1;
+    }
+
+    public static void report(AddOrLetOrMulOrNegOrNumOrRefOrStr e) {
+        final IntOrString temp = evaluate(e, null);
+        System.out.println(show(e) + " => " + (temp.isInt() ? String.valueOf(temp.asInt()) : temp.asString()) + " [" + size(e) + " nodes]");
+    }
+
+    public static void run() {
+        report(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofLet(new Let("x", AddOrLetOrMulOrNegOrNumOrRefOrStr.ofNum(new Num(6)), AddOrLetOrMulOrNegOrNumOrRefOrStr.ofAdd(new Add(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofMul(new Mul(new Ref("x"), AddOrLetOrMulOrNegOrNumOrRefOrStr.ofNum(new Num(7)))), AddOrLetOrMulOrNegOrNumOrRefOrStr.ofNeg(new Neg(new Ref("x"))))))));
+        report(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofAdd(new Add(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofStr(new Str("n=")), AddOrLetOrMulOrNegOrNumOrRefOrStr.ofLet(new Let("y", AddOrLetOrMulOrNegOrNumOrRefOrStr.ofNum(new Num(2)), AddOrLetOrMulOrNegOrNumOrRefOrStr.ofMul(new Mul(new Ref("y"), AddOrLetOrMulOrNegOrNumOrRefOrStr.ofRef(new Ref("y")))))))));
+        report(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofAdd(new Add(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofAdd(new Add(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofNum(new Num(1)), AddOrLetOrMulOrNegOrNumOrRefOrStr.ofNum(new Num(2)))), AddOrLetOrMulOrNegOrNumOrRefOrStr.ofStr(new Str("!")))));
+        report(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofLet(new Let("a", AddOrLetOrMulOrNegOrNumOrRefOrStr.ofStr(new Str("hi")), AddOrLetOrMulOrNegOrNumOrRefOrStr.ofAdd(new Add(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofRef(new Ref("a")), AddOrLetOrMulOrNegOrNumOrRefOrStr.ofRef(new Ref("a")))))));
+        report(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofLet(new Let("x", AddOrLetOrMulOrNegOrNumOrRefOrStr.ofNum(new Num(1)), AddOrLetOrMulOrNegOrNumOrRefOrStr.ofLet(new Let("x", AddOrLetOrMulOrNegOrNumOrRefOrStr.ofAdd(new Add(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofRef(new Ref("x")), AddOrLetOrMulOrNegOrNumOrRefOrStr.ofNum(new Num(10)))), AddOrLetOrMulOrNegOrNumOrRefOrStr.ofMul(new Mul(new Ref("x"), AddOrLetOrMulOrNegOrNumOrRefOrStr.ofRef(new Ref("x")))))))));
+        report(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofAdd(new Add(AddOrLetOrMulOrNegOrNumOrRefOrStr.ofRef(new Ref("unbound")), AddOrLetOrMulOrNegOrNumOrRefOrStr.ofNum(new Num(5)))));
+    }
+}
+
+class Num {
+    public int value;
+
+    public Num(int value) {
+        this.value = value;
+    }
+}
+
+class Str {
+    public String text;
+
+    public Str(String text) {
+        this.text = text;
+    }
+}
+
+class Add {
+    public AddOrLetOrMulOrNegOrNumOrRefOrStr left;
+    public AddOrLetOrMulOrNegOrNumOrRefOrStr right;
+
+    public Add(AddOrLetOrMulOrNegOrNumOrRefOrStr left, AddOrLetOrMulOrNegOrNumOrRefOrStr right) {
+        this.left = left;
+        this.right = right;
+    }
+}
+
+class Mul {
+    public Ref left;
+    public AddOrLetOrMulOrNegOrNumOrRefOrStr right;
+
+    public Mul(Ref left, AddOrLetOrMulOrNegOrNumOrRefOrStr right) {
+        this.left = left;
+        this.right = right;
+    }
+}
+
+class Neg {
+    public Ref inner;
+
+    public Neg(Ref inner) {
+        this.inner = inner;
+    }
+}
+
+class Ref {
+    public String name;
+
+    public Ref(String name) {
+        this.name = name;
+    }
+}
+
+class Let {
+    public String name;
+    public AddOrLetOrMulOrNegOrNumOrRefOrStr value;
+    public AddOrLetOrMulOrNegOrNumOrRefOrStr body;
+
+    public Let(String name, AddOrLetOrMulOrNegOrNumOrRefOrStr value, AddOrLetOrMulOrNegOrNumOrRefOrStr body) {
+        this.name = name;
+        this.value = value;
+        this.body = body;
+    }
+}
+
+class Binding {
+    public String name;
+    public IntOrString value;
+    public Binding next;
+
+    public Binding(String name, IntOrString value, Binding next) {
+        this.name = name;
+        this.value = value;
+        this.next = next;
+    }
+}
+
+class AddOrLetOrMulOrNegOrNumOrRefOrStr {
+    private int tag;
+    private Add addValue;
+    private Let letValue;
+    private Mul mulValue;
+    private Neg negValue;
+    private Num numValue;
+    private Ref refValue;
+    private Str strValue;
+
+    public static AddOrLetOrMulOrNegOrNumOrRefOrStr ofAdd(Add value) {
+        final AddOrLetOrMulOrNegOrNumOrRefOrStr result = new AddOrLetOrMulOrNegOrNumOrRefOrStr();
+        result.tag = 0;
+        result.addValue = value;
+        return result;
+    }
+
+    public static AddOrLetOrMulOrNegOrNumOrRefOrStr ofLet(Let value) {
+        final AddOrLetOrMulOrNegOrNumOrRefOrStr result = new AddOrLetOrMulOrNegOrNumOrRefOrStr();
+        result.tag = 1;
+        result.letValue = value;
+        return result;
+    }
+
+    public static AddOrLetOrMulOrNegOrNumOrRefOrStr ofMul(Mul value) {
+        final AddOrLetOrMulOrNegOrNumOrRefOrStr result = new AddOrLetOrMulOrNegOrNumOrRefOrStr();
+        result.tag = 2;
+        result.mulValue = value;
+        return result;
+    }
+
+    public static AddOrLetOrMulOrNegOrNumOrRefOrStr ofNeg(Neg value) {
+        final AddOrLetOrMulOrNegOrNumOrRefOrStr result = new AddOrLetOrMulOrNegOrNumOrRefOrStr();
+        result.tag = 3;
+        result.negValue = value;
+        return result;
+    }
+
+    public static AddOrLetOrMulOrNegOrNumOrRefOrStr ofNum(Num value) {
+        final AddOrLetOrMulOrNegOrNumOrRefOrStr result = new AddOrLetOrMulOrNegOrNumOrRefOrStr();
+        result.tag = 4;
+        result.numValue = value;
+        return result;
+    }
+
+    public static AddOrLetOrMulOrNegOrNumOrRefOrStr ofRef(Ref value) {
+        final AddOrLetOrMulOrNegOrNumOrRefOrStr result = new AddOrLetOrMulOrNegOrNumOrRefOrStr();
+        result.tag = 5;
+        result.refValue = value;
+        return result;
+    }
+
+    public static AddOrLetOrMulOrNegOrNumOrRefOrStr ofStr(Str value) {
+        final AddOrLetOrMulOrNegOrNumOrRefOrStr result = new AddOrLetOrMulOrNegOrNumOrRefOrStr();
+        result.tag = 6;
+        result.strValue = value;
+        return result;
+    }
+
+    public boolean isAdd() {
+        return this.tag == 0;
+    }
+
+    public boolean isLet() {
+        return this.tag == 1;
+    }
+
+    public boolean isMul() {
+        return this.tag == 2;
+    }
+
+    public boolean isNeg() {
+        return this.tag == 3;
+    }
+
+    public boolean isNum() {
+        return this.tag == 4;
+    }
+
+    public boolean isRef() {
+        return this.tag == 5;
+    }
+
+    public boolean isStr() {
+        return this.tag == 6;
+    }
+
+    public Add asAdd() {
+        return this.addValue;
+    }
+
+    public Let asLet() {
+        return this.letValue;
+    }
+
+    public Mul asMul() {
+        return this.mulValue;
+    }
+
+    public Neg asNeg() {
+        return this.negValue;
+    }
+
+    public Num asNum() {
+        return this.numValue;
+    }
+
+    public Ref asRef() {
+        return this.refValue;
+    }
+
+    public Str asStr() {
+        return this.strValue;
+    }
+}
+
+class IntOrString {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+
+    public static IntOrString ofInt(int value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrString ofString(String value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+}

@@ -1,0 +1,18 @@
+public class Prog {
+    public static String parity(int v) {
+        return v % 2 == 0 ? "even" : "odd";
+    }
+
+    public static void run() {
+        final int values = -7;
+        int v = values;
+        String line = "";
+        while (v < 8) {
+            line = line + v + ":" + v % 3 + ":" + parity(v) + " ";
+            v = v + 3;
+        }
+        System.out.println(line);
+        final int big = 100;
+        System.out.println(big % 7 + " " + -big % 7 + " " + big % -7);
+    }
+}

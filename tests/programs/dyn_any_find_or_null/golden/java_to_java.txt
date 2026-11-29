@@ -1,0 +1,37 @@
+public class Prog {
+    public static Node find(Node list, int wanted) {
+        while (list != null) {
+            if (list.value == wanted) {
+                return list;
+            }
+            list = list.next;
+        }
+        return null;
+    }
+
+    public static String report(Node list, int wanted) {
+        Node hit = find(list, wanted);
+        if (hit != null) {
+            Node node = hit;
+            return "found " + node.value + (node.next != null ? " before " + node.next.value : " at the end");
+        }
+        return "no " + wanted;
+    }
+
+    public static void run() {
+        Node list = new Node(1, new Node(2, new Node(3, null)));
+        System.out.println(report(list, 2));
+        System.out.println(report(list, 3));
+        System.out.println(report(list, 7));
+    }
+}
+
+class Node {
+    public int value;
+    public Node next;
+
+    public Node(int value, Node next) {
+        this.value = value;
+        this.next = next;
+    }
+}

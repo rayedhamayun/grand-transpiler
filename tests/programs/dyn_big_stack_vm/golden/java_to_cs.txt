@@ -1,0 +1,181 @@
+using System;
+
+public class Prog
+{
+    public static Instr link(Instr a, Instr b)
+    {
+        a.next = b;
+        return b;
+    }
+
+    public static Instr program1()
+    {
+        Instr start = new Instr("push", "sum=");
+        Instr at = link(start, new Instr("push", 2));
+        at = link(at, new Instr("push", 3));
+        at = link(at, new Instr("add", null));
+        at = link(at, new Instr("add", null));
+        link(at, new Instr("print", null));
+        return start;
+    }
+
+    public static Instr countdown(int from)
+    {
+        Instr start = new Instr("push", from);
+        Instr loop = link(start, new Instr("dup", null));
+        Instr at = link(loop, new Instr("print", null));
+        at = link(at, new Instr("push", -1));
+        at = link(at, new Instr("add", null));
+        at = link(at, new Instr("dup", null));
+        Instr test = link(at, new Instr("jz", null));
+        Instr back = link(test, new Instr("jmp", null));
+        Instr end = link(back, new Instr("push", "done"));
+        link(end, new Instr("print", null));
+        test.target = end;
+        back.target = loop;
+        return start;
+    }
+
+    public static Instr program3()
+    {
+        Instr start = new Instr("push", "ab");
+        Instr at = link(start, new Instr("dup", null));
+        at = link(at, new Instr("add", null));
+        at = link(at, new Instr("push", 6));
+        at = link(at, new Instr("push", 7));
+        at = link(at, new Instr("mul", null));
+        at = link(at, new Instr("swap", null));
+        at = link(at, new Instr("print", null));
+        link(at, new Instr("print", null));
+        return start;
+    }
+
+    public static void run()
+    {
+        Machine m = new Machine();
+        Console.WriteLine(m.run(program1()) + "| " + m.steps + " " + m.depth());
+        Machine c = new Machine();
+        Console.WriteLine(c.run(countdown(3)) + "| " + c.steps + " " + c.depth());
+        Machine p = new Machine();
+        Console.WriteLine(p.run(program3()) + "| " + p.steps + " " + p.depth());
+    }
+}
+
+public class Instr
+{
+    public string op;
+    public dynamic arg;
+    public Instr next = null;
+    public Instr target = null;
+
+    public Instr(string op, dynamic arg)
+    {
+        this.op = op;
+        this.arg = arg;
+    }
+}
+
+public class Frame
+{
+    public dynamic value;
+    public Frame below;
+
+    public Frame(dynamic value, Frame below)
+    {
+        this.value = value;
+        this.below = below;
+    }
+}
+
+public class Machine
+{
+    public Frame stack = null;
+    public string output = "";
+    public int steps = 0;
+
+    public void push(dynamic v)
+    {
+        this.stack = new Frame(v, this.stack);
+    }
+
+    public dynamic pop()
+    {
+        Frame top = this.stack;
+        this.stack = top.below;
+        return top.value;
+    }
+
+    public int depth()
+    {
+        int n = 0;
+        for (Frame f = this.stack; f != null; f = f.below)
+        {
+            n++;
+        }
+        return n;
+    }
+
+    public string run(Instr start)
+    {
+        Instr pc = start;
+        while (pc != null && this.steps < 200)
+        {
+            this.steps++;
+            string op = pc.op;
+            Instr next = pc.next;
+            if (op == "push")
+            {
+                this.push(pc.arg);
+            }
+            else if (op == "add")
+            {
+                dynamic b = this.pop();
+                dynamic a = this.pop();
+                if (a is int && b is int)
+                {
+                    this.push(a + b);
+                }
+                else
+                {
+                    this.push("" + a + b);
+                }
+            }
+            else if (op == "mul")
+            {
+                dynamic b = this.pop();
+                dynamic a = this.pop();
+                this.push(a * b);
+            }
+            else if (op == "dup")
+            {
+                dynamic a = this.pop();
+                this.push(a);
+                this.push(a);
+            }
+            else if (op == "swap")
+            {
+                dynamic b = this.pop();
+                dynamic a = this.pop();
+                this.push(b);
+                this.push(a);
+            }
+            else if (op == "print")
+            {
+                this.output = this.output + this.pop() + " ";
+            }
+            else if (op == "jz")
+            {
+                if (object.Equals(this.pop(), 0))
+                {
+                    next = pc.target;
+                }
+            }
+            else if (op == "jmp")
+            {
+                next = pc.target;
+            }
+            pc = next;
+        }
+        return this.output;
+    }
+}

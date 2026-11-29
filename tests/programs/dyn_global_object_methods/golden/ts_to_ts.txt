@@ -1,0 +1,26 @@
+export class Counter {
+    count: number = 0;
+
+    tick(): number {
+        this.count = this.count + 1;
+        return this.count;
+    }
+}
+
+export let shared: any = new Counter();
+
+export function bump(): number {
+    return shared.tick();
+}
+
+export function peek(): number {
+    return shared.count;
+}
+
+export function run(): void {
+    bump();
+    bump();
+    console.log(peek());
+    shared = new Counter();
+    console.log(bump() + peek());
+}

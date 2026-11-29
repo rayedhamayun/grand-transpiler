@@ -1,0 +1,19 @@
+public class Prog {
+    public static void run() {
+        Ticket a = new Ticket();
+        Ticket b = new Ticket();
+        Ticket c = new Ticket();
+        System.out.println(a.id + " " + b.id + " " + c.id);
+        System.out.println(Ticket.issued);
+    }
+}
+
+class Ticket {
+    public int id;
+    public static int issued = 0;
+
+    public Ticket() {
+        Ticket.issued = Ticket.issued + 1;
+        this.id = Ticket.issued;
+    }
+}

@@ -185,6 +185,16 @@ std::string CLikeEmitter::visibilityOf(Operation *op) {
   return "public";
 }
 
+std::string CLikeEmitter::moduleSymbolText(Operation *use, SymbolRefAttr symbol) {
+  std::string name = symbolText(symbol);
+  if (!symbol.getNestedReferences().empty() || !wrapsModuleInClass())
+    return name;
+  auto cls = use->getParentOfType<ClassOp>();
+  if (!cls || classNameOf(cls.getInstanceType()) == className)
+    return name;
+  return className + "." + name;
+}
+
 std::string CLikeEmitter::symbolText(SymbolRefAttr symbol) {
   if (symbol.getNestedReferences().empty())
     return symbolNames.lookup(symbol.getRootReference());
@@ -193,10 +203,28 @@ std::string CLikeEmitter::symbolText(SymbolRefAttr symbol) {
 }
 
 void CLikeEmitter::emitClassMembers(ClassOp cls, bool &first) {
+  SmallVector<std::pair<FieldOp, std::string>> moved;
   for (FieldOp field : cls.getOps<FieldOp>()) {
     first = false;
     std::string init = field.getInit().empty() ? "" : text(regionValue(field.getInit()));
+    bool readsThis = !field.getInit().empty() &&
+                     field.getInit().walk([](ThisOp) { return WalkResult::interrupt(); }).wasInterrupted();
+    if (readsThis && !initialisersMayUseThis()) {
+      moved.push_back({field, init});
+      init.clear();
+    }
     line(fieldDeclaration(field, init) + ";");
+  }
+  auto assignMoved = [&] {
+    for (auto &[field, init] : moved)
+      line("this." + memberName(cls.getInstanceType(), field.getSymName()) + " = " + init + ";");
+  };
+  bool hasCtor = llvm::any_of(cls.getOps<FuncOp>(), [](FuncOp func) { return func.getCtor(); });
+  if (!moved.empty() && !hasCtor) {
+    blank();
+    openBlock("public " + classNameOf(cls.getInstanceType()) + "()");
+    assignMoved();
+    closeBlock();
   }
   for (GlobalOp global : cls.getOps<GlobalOp>()) {
     first = false;
@@ -214,6 +242,8 @@ void CLikeEmitter::emitClassMembers(ClassOp cls, bool &first) {
       continue;
     }
     openBlock(func.getCtor() ? constructorHeader(func) : methodHeader(func));
+    if (func.getCtor())
+      assignMoved();
     emitStatements(func.getBody());
     closeBlock();
   }
@@ -411,10 +441,24 @@ std::string CLikeEmitter::refName(Value ref) {
   if (auto field = ref.getDefiningOp<FieldRefOp>())
     return text(field.getObject(), kPrecPostfix) + "." +
            memberName(field.getObject().getType(), field.getField());
-  if (auto field = ref.getDefiningOp<DynFieldRefOp>())
-    return text(field.getObject(), kPrecPostfix) + "." + field.getField().str();
+  if (auto field = ref.getDefiningOp<DynFieldRefOp>()) {
+    // A string's length, unless a class has a member of that name: `length`
+    // in TypeScript is `Length` in C#.
+    StringRef name = field.getField();
+    if (name == "length" || name == "Length") {
+      bool member = false;
+      field->getParentOfType<ModuleOp>().walk([&](Operation *op) {
+        if (isa<FieldOp, FuncOp>(op) && isa<ClassOp>(op->getParentOp()))
+          if (auto symbol = op->getAttrOfType<StringAttr>(SymbolTable::getSymbolAttrName()))
+            member |= symbol.getValue() == name;
+      });
+      if (!member)
+        return stringLength(expr(field.getObject())).text;
+    }
+    return text(field.getObject(), kPrecPostfix) + "." + name.str();
+  }
   auto global = ref.getDefiningOp<GlobalRefOp>();
-  return symbolText(global.getGlobal());
+  return moduleSymbolText(global, global.getGlobal());
 }
 
 Expr CLikeEmitter::boolToString(ToStringOp op) {
@@ -529,7 +573,7 @@ Expr CLikeEmitter::expressionOp(Operation *op) {
                 kPrecTernary};
       })
       .Case<CallOp>([&](CallOp call) -> Expr {
-        return {symbolText(call.getCallee()) + "(" + argumentList(call.getArgs()) + ")",
+        return {moduleSymbolText(call, call.getCallee()) + "(" + argumentList(call.getArgs()) + ")",
                 kPrecPostfix};
       })
       .Case<ThisOp>([&](ThisOp) -> Expr { return {"this"}; })
@@ -549,8 +593,11 @@ Expr CLikeEmitter::expressionOp(Operation *op) {
       })
       .Case<SuperCallOp>([&](SuperCallOp call) -> Expr {
         Type owner = ClassType::get(call.getContext(), call.getMethod().getRootReference());
+        std::string args;
+        for (Value arg : call.getArgs())
+          args += (args.empty() ? "" : ", ") + superArgument(arg);
         return {superKeyword() + "." + memberName(owner, call.getMethod().getLeafReference()) +
-                    "(" + argumentList(call.getArgs()) + ")",
+                    "(" + args + ")",
                 kPrecPostfix};
       })
       .Case<NullLitOp>([&](NullLitOp) -> Expr { return {"null"}; })
@@ -584,7 +631,11 @@ Expr CLikeEmitter::expressionOp(Operation *op) {
           return dynamicInTernary(expr(o.getValue()));
         return expr(o.getValue());
       })
-      .Case<FromDynamicOp>([&](FromDynamicOp o) { return expr(o.getValue()); })
+      .Case<FromDynamicOp>([&](FromDynamicOp o) {
+        if (isa<ClassType>(o.getType()))
+          return dynamicToClass(expr(o.getValue()), classNameOf(o.getType()));
+        return expr(o.getValue());
+      })
       .Case<DynTruthyOp>([&](DynTruthyOp o) { return expr(o.getValue()); })
       .Case<DynIsOp>([&](DynIsOp o) { return dynamicTypeTest(expr(o.getValue()), o.getTested()); })
       .Case<DynBinaryOp>([&](DynBinaryOp o) -> Expr {

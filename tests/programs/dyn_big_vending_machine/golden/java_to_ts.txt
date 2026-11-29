@@ -1,0 +1,127 @@
+export class Refund {
+    reason: string = "";
+
+    constructor(reason: string) {
+        this.reason = reason;
+    }
+}
+
+export class Product {
+    name: string = "";
+    price: number = 0;
+    count: number = 0;
+    next: Product | null = null;
+
+    constructor(name: string, price: number, count: number, next: Product) {
+        this.name = name;
+        this.price = price;
+        this.count = count;
+        this.next = next;
+    }
+}
+
+export class Machine {
+    credit: number = 0;
+    sales: number = 0;
+    products: Product | null = null;
+
+    stock(name: string, price: number, count: number): void {
+        this.products = new Product(name, price, count, this.products);
+    }
+
+    slot(name: string): Product {
+        for (let p = this.products; p !== null; p = p.next) {
+            if (p.name === name) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    insert(input: any): string {
+        if (typeof input === "number") {
+            const coin: number = input;
+            if (coin !== 5 && coin !== 10 && coin !== 25) {
+                return "rejected coin " + coin;
+            }
+            this.credit += coin;
+            return "credit " + this.credit;
+        }
+        if (input instanceof Refund) {
+            const back = this.credit;
+            this.credit = 0;
+            return "refund " + back + " (" + (input as Refund).reason + ")";
+        }
+        const name: string = input;
+        if (name === "cancel") {
+            return this.insert(new Refund("cancelled"));
+        }
+        const p = this.slot(name);
+        if (p === null) {
+            return "no product " + name;
+        }
+        if (p.count === 0) {
+            return name + " sold out";
+        }
+        if (this.credit < p.price) {
+            return "need " + (p.price - this.credit) + " more for " + name;
+        }
+        this.credit -= p.price;
+        p.count--;
+        this.sales++;
+        return "vend " + name + ", change " + this.credit;
+    }
+}
+
+export function input(i: number): any {
+    if (i === 0 || i === 1 || i === 7) {
+        return 25;
+    }
+    if (i === 2 || i === 13) {
+        return "cola";
+    }
+    if (i === 3) {
+        return 3;
+    }
+    if (i === 4 || i === 11) {
+        return 10;
+    }
+    if (i === 5 || i === 8) {
+        return "chips";
+    }
+    if (i === 6) {
+        return "gum";
+    }
+    if (i === 9) {
+        return 5;
+    }
+    if (i === 10) {
+        return "cancel";
+    }
+    if (i === 12) {
+        return new Refund("door opened");
+    }
+    return "water";
+}
+
+export function describe(v: any): string {
+    if (typeof v === "number") {
+        return "coin " + v;
+    }
+    if (typeof v === "string") {
+        return "press " + v;
+    }
+    return "refund request";
+}
+
+export function run(): void {
+    const m = new Machine();
+    m.stock("gum", 15, 0);
+    m.stock("chips", 35, 2);
+    m.stock("cola", 50, 1);
+    for (let i = 0; i < 15; i++) {
+        const v: any = input(i);
+        console.log(describe(v) + " -> " + m.insert(v));
+    }
+    console.log(m.sales + " sales, credit " + m.credit);
+}

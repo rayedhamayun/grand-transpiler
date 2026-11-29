@@ -1,0 +1,143 @@
+export class Edge {
+    to: GraphNode | null = null;
+    next: Edge | null = null;
+
+    constructor(to: GraphNode, next: Edge) {
+        this.to = to;
+        this.next = next;
+    }
+}
+
+export class GraphNode {
+    name: string = "";
+    edges: Edge | null = null;
+    dist: number = -1;
+    via: GraphNode | null = null;
+    group: number = 0;
+    next: GraphNode | null = null;
+
+    constructor(name: string, next: GraphNode) {
+        this.name = name;
+        this.next = next;
+    }
+}
+
+export class QueueCell {
+    node: GraphNode | null = null;
+    next: QueueCell | null = null;
+
+    constructor(node: GraphNode) {
+        this.node = node;
+    }
+}
+
+export class Graph {
+    nodes: GraphNode | null = null;
+    count: number = 0;
+
+    node(name: string): GraphNode {
+        for (let n = this.nodes; n !== null; n = n.next) {
+            if (n.name === name) {
+                return n;
+            }
+        }
+        this.nodes = new GraphNode(name, this.nodes);
+        this.count++;
+        return this.nodes;
+    }
+
+    connect(a: string, b: string): Graph {
+        const x = this.node(a);
+        const y = this.node(b);
+        x.edges = new Edge(y, x.edges);
+        y.edges = new Edge(x, y.edges);
+        return this;
+    }
+
+    reset(): void {
+        for (let n = this.nodes; n !== null; n = n.next) {
+            n.dist = -1;
+            n.via = null;
+        }
+    }
+
+    bfs(start: string): void {
+        this.reset();
+        const s = this.node(start);
+        s.dist = 0;
+        let head = new QueueCell(s);
+        let tail = head;
+        while (head !== null) {
+            const at = head.node;
+            head = head.next;
+            for (let e = at.edges; e !== null; e = e.next) {
+                if (e.to.dist === -1) {
+                    e.to.dist = at.dist + 1;
+                    e.to.via = at;
+                    const cell = new QueueCell(e.to);
+                    if (head === null) {
+                        head = cell;
+                    } else {
+                        tail.next = cell;
+                    }
+                    tail = cell;
+                }
+            }
+        }
+    }
+
+    path(from: string, to: string): string {
+        this.bfs(from);
+        let n = this.node(to);
+        if (n.dist === -1) {
+            return "no path from " + from + " to " + to;
+        }
+        let out = "";
+        for (; n !== null; n = n.via) {
+            out = n.name + (out === "" ? "" : "-" + out);
+        }
+        return out;
+    }
+
+    mark(n: GraphNode, group: number): number {
+        if (n.group !== 0) {
+            return 0;
+        }
+        n.group = group;
+        let size = 1;
+        for (let e = n.edges; e !== null; e = e.next) {
+            size += this.mark(e.to, group);
+        }
+        return size;
+    }
+
+    components(): string {
+        let groups = 0;
+        let sizes = "";
+        for (let n = this.nodes; n !== null; n = n.next) {
+            if (n.group === 0) {
+                groups++;
+                sizes = sizes + this.mark(n, groups) + " ";
+            }
+        }
+        return groups + " groups: " + sizes;
+    }
+}
+
+export function run(): void {
+    const g = new Graph();
+    g.connect("a", "b").connect("b", "c").connect("c", "d").connect("a", "e").connect("e", "d").connect("d", "f");
+    g.connect("x", "y").connect("y", "z");
+    g.node("solo");
+    g.bfs("a");
+    let dists = "";
+    for (let n = g.nodes; n !== null; n = n.next) {
+        dists = n.name + ":" + n.dist + " " + dists;
+    }
+    console.log(dists);
+    console.log(g.path("a", "f"));
+    console.log(g.path("b", "e"));
+    console.log(g.path("c", "z"));
+    console.log(g.path("z", "x"));
+    console.log(g.components() + "of " + g.count);
+}

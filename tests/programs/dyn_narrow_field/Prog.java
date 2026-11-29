@@ -1,6 +1,19 @@
+class Box {
+    Object content = 4;
+
+    String describe() {
+        if (content instanceof Integer) {
+            return "holds " + ((Integer) content * 2);
+        }
+        return "holds something else";
+    }
+}
+
 public class Prog {
     public static void run() {
-        System.out.println("holds " + (4 * 2));
-        System.out.println("holds something else");
+        Box box = new Box();
+        System.out.println(box.describe());
+        box.content = false;
+        System.out.println(box.describe());
     }
 }

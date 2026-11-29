@@ -1,0 +1,65 @@
+public class Prog {
+    public static Person boss(Person p) {
+        Person top = p;
+        while (top.manager != null) {
+            top = top.manager;
+        }
+        return top;
+    }
+
+    public static Person commonManager(Person a, Person b) {
+        Person x = a.manager;
+        while (x != null) {
+            Person y = b.manager;
+            while (y != null) {
+                if (x == y) {
+                    return x;
+                }
+                y = y.manager;
+            }
+            x = x.manager;
+        }
+        return null;
+    }
+
+    public static void run() {
+        final Person ceo = new Person("ceo", null);
+        final Person vp = new Person("vp", ceo);
+        final Person lead = new Person("lead", vp);
+        final Person dev = new Person("dev", lead);
+        final Person ops = new Person("ops", vp);
+        final Person loner = new Person("loner", null);
+        System.out.println(dev.chain() + " (" + dev.depth() + ")");
+        System.out.println(boss(ops).name + " " + boss(loner).name);
+        final Person c = commonManager(dev, ops);
+        System.out.println(c == null ? "none" : c.name);
+        final Person d = commonManager(dev, loner);
+        System.out.println(d == null ? "none" : d.name);
+        lead.manager = null;
+        System.out.println(dev.chain() + " " + boss(dev).name);
+    }
+}
+
+class Person {
+    public String name;
+    public Person manager;
+
+    public Person(String name, Person manager) {
+        this.name = name;
+        this.manager = manager;
+    }
+
+    public String chain() {
+        return this.manager == null ? this.name : this.name + " > " + this.manager.chain();
+    }
+
+    public int depth() {
+        int d = 0;
+        Person m = this.manager;
+        while (m != null) {
+            d++;
+            m = m.manager;
+        }
+        return d;
+    }
+}

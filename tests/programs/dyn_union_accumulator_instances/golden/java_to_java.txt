@@ -1,0 +1,65 @@
+public class Prog {
+    public static void run() {
+        Acc a = new Acc(IntOrString.ofInt(0));
+        a.add(IntOrString.ofInt(5)).add(IntOrString.ofInt(7));
+        Acc b = new Acc(IntOrString.ofString(""));
+        b.add(IntOrString.ofString("x")).add(IntOrString.ofInt(3)).add(IntOrString.ofString("y"));
+        System.out.println(a.total.isInt() ? String.valueOf(a.total.asInt()) : a.total.asString());
+        System.out.println(b.total.isInt() ? String.valueOf(b.total.asInt()) : b.total.asString());
+        final IntOrString temp = new Acc(a.total).add(b.total).total;
+        System.out.println(temp.isInt() ? String.valueOf(temp.asInt()) : temp.asString());
+    }
+}
+
+class Acc {
+    public IntOrString total;
+
+    public Acc(IntOrString start) {
+        this.total = start;
+    }
+
+    public Acc add(IntOrString x) {
+        if (this.total.isInt() && x.isInt()) {
+            this.total = IntOrString.ofInt(this.total.asInt() + x.asInt());
+        } else {
+            this.total = IntOrString.ofString("" + (this.total.isInt() ? String.valueOf(this.total.asInt()) : this.total.asString()) + (x.isInt() ? String.valueOf(x.asInt()) : x.asString()));
+        }
+        return this;
+    }
+}
+
+class IntOrString {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+
+    public static IntOrString ofInt(int value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrString ofString(String value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+}

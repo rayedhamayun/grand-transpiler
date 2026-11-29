@@ -1,0 +1,26 @@
+using System;
+
+public class Prog
+{
+    public static string sign(dynamic v)
+    {
+        return !object.Equals(v, 0) ? v > 0 ? "positive" : "negative" : "zero";
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(sign(0));
+        Console.WriteLine(sign(4));
+        Console.WriteLine(sign(-2));
+        dynamic n = 3;
+        int steps = 0;
+        while (!object.Equals(n, 0))
+        {
+            n = n - 1;
+            steps++;
+        }
+        Console.WriteLine(steps + " " + n);
+        dynamic left = 0;
+        Console.WriteLine(!object.Equals(left, 0) ? left : (dynamic)9);
+    }
+}

@@ -101,6 +101,8 @@ protected:
            nameOf(method, method.getSymName()) + "(" + paramList(method, true) + ")";
   }
 
+  bool wrapsModuleInClass() const override { return true; }
+
   void emitModule(ModuleOp module) override {
     ClassOp merged = mergedClass(module);
     openBlock("public class " + className);

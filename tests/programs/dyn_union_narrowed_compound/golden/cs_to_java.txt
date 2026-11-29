@@ -1,0 +1,62 @@
+public class Prog {
+    public static IntOrCounter advance(IntOrCounter v) {
+        if (v.isInt()) {
+            v = IntOrCounter.ofInt(v.asInt() + 5);
+            return v;
+        }
+        v.asCounter().tick();
+        return IntOrCounter.ofCounter(v.asCounter());
+    }
+
+    public static void run() {
+        IntOrCounter n = advance(IntOrCounter.ofInt(10));
+        System.out.println(n.isInt() ? "number " + n.asInt() : "other");
+        IntOrCounter c = advance(IntOrCounter.ofCounter(new Counter()));
+        System.out.println(c.isCounter() ? "counter " + c.asCounter().count : "other");
+    }
+}
+
+class Counter {
+    public int count = 0;
+
+    public int tick() {
+        this.count = this.count + 1;
+        return this.count;
+    }
+}
+
+class IntOrCounter {
+    private int tag;
+    private int intValue;
+    private Counter counterValue;
+
+    public static IntOrCounter ofInt(int value) {
+        final IntOrCounter result = new IntOrCounter();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrCounter ofCounter(Counter value) {
+        final IntOrCounter result = new IntOrCounter();
+        result.tag = 1;
+        result.counterValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isCounter() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public Counter asCounter() {
+        return this.counterValue;
+    }
+}

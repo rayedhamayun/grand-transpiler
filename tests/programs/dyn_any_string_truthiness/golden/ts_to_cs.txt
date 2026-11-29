@@ -1,0 +1,32 @@
+using System;
+
+public class Prog
+{
+    public static string present(string s)
+    {
+        return s != "" ? "yes " + s : "no";
+    }
+
+    public static string firstNonEmpty(string a, string b)
+    {
+        if (a != "")
+        {
+            return a;
+        }
+        return b;
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(present(""));
+        Console.WriteLine(present("a"));
+        Console.WriteLine(firstNonEmpty("", "fallback"));
+        Console.WriteLine(firstNonEmpty("first", "fallback"));
+        string s = "";
+        while (!(s != ""))
+        {
+            s = s + "filled";
+        }
+        Console.WriteLine(s);
+    }
+}

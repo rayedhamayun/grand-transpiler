@@ -27,6 +27,7 @@
 #include "grand/Lowerings/Lowerings.h"
 
 #include "mlir/IR/AttrTypeSubElements.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SetVector.h"
 
@@ -67,7 +68,9 @@ public:
   explicit TaggedClassBuilder(ModuleOp module)
       : module(module), context(module.getContext()), builder(module.getContext()) {}
 
-  TaggedClass build(UnionType unionType) {
+  // With `nullObjects`, a factory given a null object returns null, so the
+  // union only holds null as itself.
+  TaggedClass build(UnionType unionType, bool nullObjects) {
     Location location = module.getLoc();
     SmallVector<Type> held;
     for (Type alternative : unionType.getAlternatives())
@@ -115,6 +118,18 @@ public:
       builder.setInsertionPointToEnd(body);
       Value param = VarOp::create(builder, location, RefType::get(context, alternative), "value",
                                   body->getArgument(0), false, true);
+      if (nullObjects && isa<ClassType>(alternative)) {
+        // if (value == null) { return null; }
+        Value given = LoadOp::create(builder, location, alternative, param);
+        Value isNull = CmpOp::create(builder, location, "eq", given,
+                                     NullLitOp::create(builder, location, alternative));
+        auto ifOp = IfOp::create(builder, location, isNull);
+        ifOp.getThenRegion().push_back(new Block());
+        ifOp.getElseRegion().push_back(new Block());
+        OpBuilder::InsertionGuard inner(builder);
+        builder.setInsertionPointToEnd(&ifOp.getThenRegion().front());
+        ReturnOp::create(builder, location, NullLitOp::create(builder, location, self));
+      }
       Value object = NewOp::create(builder, location, self, FlatSymbolRefAttr(), ValueRange());
       Value result = VarOp::create(builder, location, RefType::get(context, self), "result",
                                    object, true, false);
@@ -202,24 +217,45 @@ LogicalResult unionToTaggedClass(ModuleOp module, const LoweringContext &, Diagn
       collectUnions(func.getFunctionType(), unions);
   });
 
+  // A union and the same union with null share a class, since null is a
+  // null reference of it. A lone alternative with null has its own class.
   TaggedClassBuilder classBuilder(module);
   llvm::MapVector<UnionType, TaggedClass> classes;
+  llvm::DenseMap<UnionType, TaggedClass> built;
+  auto keyOf = [&](UnionType unionType) {
+    SmallVector<Type> objects;
+    for (Type alternative : unionType.getAlternatives())
+      if (!isa<NullType>(alternative))
+        objects.push_back(alternative);
+    return objects.size() >= 2 ? UnionType::get(module.getContext(), objects) : unionType;
+  };
+  llvm::DenseSet<UnionType> withNull;
   for (UnionType unionType : unions)
-    classes[unionType] = classBuilder.build(unionType);
+    if (unionType.contains(NullType::get(module.getContext())))
+      withNull.insert(keyOf(unionType));
+  for (UnionType unionType : unions) {
+    UnionType key = keyOf(unionType);
+    auto found = built.find(key);
+    if (found == built.end())
+      found = built.try_emplace(key, classBuilder.build(key, withNull.contains(key))).first;
+    classes[unionType] = found->second;
+  }
 
   // The union ops become calls; the union types become the classes below.
   MLIRContext *context = module.getContext();
   OpBuilder builder(context);
   SmallVector<Operation *> ops;
   module.walk([&](Operation *op) {
-    if (isa<UnionWrapOp, UnionIsOp, UnionGetOp>(op))
+    if (isa<UnionWrapOp, UnionWidenOp, UnionIsOp, UnionGetOp>(op))
       ops.push_back(op);
   });
   for (Operation *op : ops) {
     builder.setInsertionPoint(op);
     Location location = op->getLoc();
     Value replacement;
-    if (auto wrap = dyn_cast<UnionWrapOp>(op)) {
+    if (auto widen = dyn_cast<UnionWidenOp>(op)) {
+      replacement = widen.getValue();
+    } else if (auto wrap = dyn_cast<UnionWrapOp>(op)) {
       TaggedClass &tagged = classes[cast<UnionType>(wrap.getType())];
       auto callee = SymbolRefAttr::get(
           context, tagged.cls.getSymName(),

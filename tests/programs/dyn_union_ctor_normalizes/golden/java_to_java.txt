@@ -1,0 +1,60 @@
+public class Prog {
+    public static void run() {
+        Size a = new Size(IntOrString.ofInt(7));
+        Size b = new Size(IntOrString.ofString("abcd"));
+        System.out.println(a.units + " from " + a.source);
+        System.out.println(b.units + " from " + b.source);
+        System.out.println(new Size(IntOrString.ofInt(a.units + b.units)).units);
+    }
+}
+
+class Size {
+    public int units;
+    public String source;
+
+    public Size(IntOrString v) {
+        if (v.isInt()) {
+            this.units = v.asInt();
+            this.source = "number";
+        } else {
+            this.units = v.asString().length();
+            this.source = "text '" + v.asString() + "'";
+        }
+    }
+}
+
+class IntOrString {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+
+    public static IntOrString ofInt(int value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrString ofString(String value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+}

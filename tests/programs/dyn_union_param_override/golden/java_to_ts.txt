@@ -1,0 +1,27 @@
+export class Handler {
+    take(v: any): string {
+        return "base " + v;
+    }
+}
+
+export class Doubler extends Handler {
+    override take(v: any): string {
+        if (typeof v === "number") {
+            return "double " + v * 2;
+        }
+        return super.take(v);
+    }
+}
+
+export function feed(h: Handler, v: any): void {
+    console.log(h.take(v));
+}
+
+export function run(): void {
+    const plain = new Handler();
+    const twice: Handler = new Doubler();
+    feed(plain, 4);
+    feed(plain, "four");
+    feed(twice, 4);
+    feed(twice, "four");
+}

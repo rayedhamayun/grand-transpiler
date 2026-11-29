@@ -62,10 +62,24 @@ protected:
   // The base constructor call as a statement, or empty to leave it implicit.
   virtual std::string superInitStatement(SuperInitOp op) = 0;
   virtual std::string superKeyword() const { return "super"; }
+  // True if the module's functions and globals are static members of the
+  // program class, so other classes name them through it.
+  virtual bool wrapsModuleInClass() const { return false; }
+  // False if a field initialiser cannot read `this` (C#): such initialisers
+  // become assignments at the start of each constructor, after the base
+  // constructor, where Java and TypeScript run them.
+  virtual bool initialisersMayUseThis() const { return true; }
+  std::string moduleSymbolText(mlir::Operation *use, mlir::SymbolRefAttr symbol);
+  // An argument of a base method call: C# cannot dispatch `base.m(x)`
+  // dynamically, so a dynamic argument is cast to `object` there.
+  virtual std::string superArgument(mlir::Value arg) { return text(arg); }
   virtual Expr instanceOf(const Expr &value, const std::string &className);
   // A value made dynamic in an arm of `?:`, where C# needs the conversion
   // spelled out for arms of different types.
   virtual Expr dynamicInTernary(const Expr &value) { return value; }
+  // A dynamic value used as an object of a class: written as a cast, as the
+  // source would, so translating the output back still knows the class.
+  virtual Expr dynamicToClass(const Expr &value, const std::string &) { return value; }
   // `a == b` on dynamic values.
   virtual Expr dynamicEquals(const Expr &lhs, const Expr &rhs, bool negate);
   // A test of the type a dynamic value holds, for languages that have them.

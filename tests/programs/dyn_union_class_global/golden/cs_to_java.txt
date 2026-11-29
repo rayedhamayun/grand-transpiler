@@ -1,0 +1,63 @@
+public class Prog {
+    public static StringOrCounter current = StringOrCounter.ofString("idle");
+
+    public static String step() {
+        if (current.isCounter()) {
+            return "ticked " + current.asCounter().tick();
+        }
+        current = StringOrCounter.ofString(current.asString() + "!");
+        return "text " + current.asString();
+    }
+
+    public static void run() {
+        System.out.println(step());
+        current = StringOrCounter.ofCounter(new Counter());
+        System.out.println(step());
+        System.out.println(step());
+    }
+}
+
+class Counter {
+    public int count = 0;
+
+    public int tick() {
+        this.count = this.count + 1;
+        return this.count;
+    }
+}
+
+class StringOrCounter {
+    private int tag;
+    private String stringValue;
+    private Counter counterValue;
+
+    public static StringOrCounter ofString(String value) {
+        final StringOrCounter result = new StringOrCounter();
+        result.tag = 0;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static StringOrCounter ofCounter(Counter value) {
+        final StringOrCounter result = new StringOrCounter();
+        result.tag = 1;
+        result.counterValue = value;
+        return result;
+    }
+
+    public boolean isString() {
+        return this.tag == 0;
+    }
+
+    public boolean isCounter() {
+        return this.tag == 1;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Counter asCounter() {
+        return this.counterValue;
+    }
+}

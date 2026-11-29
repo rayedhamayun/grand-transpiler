@@ -1,0 +1,58 @@
+export abstract class Report {
+    protected lines: number = 0;
+
+    abstract title(): string;
+
+    abstract row(i: number): string;
+
+    rows(): number {
+        return 3;
+    }
+
+    render(): string {
+        let out_ = "== " + this.title() + " ==";
+        for (let i = 1; i <= this.rows(); i++) {
+            out_ = out_ + " | " + this.row(i);
+            this.lines++;
+        }
+        return out_ + " (" + this.lines + " lines)";
+    }
+}
+
+export class Squares extends Report {
+    override title(): string {
+        return "squares";
+    }
+
+    override row(i: number): string {
+        return i + "^2=" + i * i;
+    }
+}
+
+export class Countdown extends Report {
+    private from: number = 0;
+
+    constructor(from: number) {
+        super();
+        this.from = from;
+    }
+
+    override title(): string {
+        return "countdown from " + this.from;
+    }
+
+    override row(i: number): string {
+        return "" + (this.from - i + 1);
+    }
+
+    override rows(): number {
+        return this.from;
+    }
+}
+
+export function run(): void {
+    const s = new Squares();
+    console.log(s.render());
+    console.log(s.render());
+    console.log(new Countdown(5).render());
+}

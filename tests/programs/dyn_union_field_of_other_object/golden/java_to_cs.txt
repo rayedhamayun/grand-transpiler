@@ -1,0 +1,44 @@
+using System;
+
+public class Prog
+{
+    public static string inspect(Box box)
+    {
+        dynamic item = box.item;
+        if (item is Point)
+        {
+            return "box holds point " + ((Point)item).sum();
+        }
+        return "box holds " + item;
+    }
+
+    public static void run()
+    {
+        Box box = new Box();
+        Console.WriteLine(inspect(box));
+        box.item = new Point(4, 4);
+        Console.WriteLine(inspect(box));
+    }
+}
+
+public class Point
+{
+    public int x;
+    public int y;
+
+    public Point(int x, int y)
+    {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum()
+    {
+        return this.x + this.y;
+    }
+}
+
+public class Box
+{
+    public dynamic item = 0;
+}

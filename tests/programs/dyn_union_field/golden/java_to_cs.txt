@@ -8,16 +8,16 @@ public class Prog
         Console.WriteLine(cell.show());
         cell.put("text");
         Console.WriteLine(cell.show());
-        cell.put("" + 42);
+        cell.put(42);
         Console.WriteLine(cell.show());
     }
 }
 
 public class Cell
 {
-    public string content = "0";
+    public dynamic content = 0;
 
-    public void put(string value)
+    public void put(dynamic value)
     {
         this.content = value;
     }

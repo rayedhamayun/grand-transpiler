@@ -1,0 +1,201 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Bank bank = new Bank();
+        Account ann = bank.open(new Checking("ann", 100, 50, 7));
+        Account nest = bank.open(new Savings("nest", 1000, 2, 2));
+        Account bob = bank.open(new Checking("bob", 20, 0, 5));
+        for (int month = 1; month <= 3; month++)
+        {
+            ann.withdraw(60 * month);
+            bank.transfer(nest, ann, 40);
+            bank.transfer(nest, bob, 25 * month);
+            bank.transfer(nest, ann, 10);
+            bob.withdraw(30);
+            if (month == 2)
+            {
+                ann.deposit(200);
+            }
+            Console.WriteLine("month " + month + " total " + bank.monthEnd() + ", failed " + bank.failed);
+        }
+        bank.report();
+    }
+}
+
+public abstract class Account
+{
+    public string id;
+    public int balance;
+    public string history = "";
+
+    public Account(string id, int opening)
+    {
+        this.id = id;
+        this.balance = opening;
+    }
+
+    public void deposit(int amount)
+    {
+        this.balance += amount;
+        this.note("+" + amount);
+    }
+
+    public void note(string entry)
+    {
+        this.history = this.history + (this.history == "" ? "" : ",") + entry;
+    }
+
+    public int getBalance()
+    {
+        return this.balance;
+    }
+
+    public abstract bool withdraw(int amount);
+
+    public abstract void monthEnd();
+
+    public abstract string kind();
+
+    public string summary()
+    {
+        return this.kind() + " " + this.id + ": " + this.balance + " [" + this.history + "]";
+    }
+}
+
+public class Checking : Account
+{
+    private int overdraft;
+    private int fee;
+
+    public Checking(string id, int opening, int overdraft, int fee) : base(id, opening)
+    {
+        this.overdraft = overdraft;
+        this.fee = fee;
+    }
+
+    public override bool withdraw(int amount)
+    {
+        if (this.balance - amount < -this.overdraft)
+        {
+            this.note("x" + amount);
+            return false;
+        }
+        this.balance -= amount;
+        this.note("-" + amount);
+        return true;
+    }
+
+    public override void monthEnd()
+    {
+        if (this.balance < 0)
+        {
+            this.balance -= this.fee;
+            this.note("fee" + this.fee);
+        }
+    }
+
+    public override string kind()
+    {
+        return "checking";
+    }
+}
+
+public class Savings : Account
+{
+    private int rate;
+    private int withdrawals = 0;
+    private int limit;
+
+    public Savings(string id, int opening, int rate, int limit) : base(id, opening)
+    {
+        this.rate = rate;
+        this.limit = limit;
+    }
+
+    public override bool withdraw(int amount)
+    {
+        if (this.withdrawals >= this.limit || amount > this.balance)
+        {
+            this.note("x" + amount);
+            return false;
+        }
+        this.withdrawals++;
+        this.balance -= amount;
+        this.note("-" + amount);
+        return true;
+    }
+
+    public override void monthEnd()
+    {
+        int interest = this.balance * this.rate / 100;
+        this.balance += interest;
+        this.withdrawals = 0;
+        if (interest > 0)
+        {
+            this.note("int" + interest);
+        }
+    }
+
+    public override string kind()
+    {
+        return "savings";
+    }
+}
+
+public class AccountList
+{
+    public Account account;
+    public AccountList next;
+
+    public AccountList(Account account, AccountList next)
+    {
+        this.account = account;
+        this.next = next;
+    }
+}
+
+public class Bank
+{
+    public AccountList accounts = null;
+    public int failed = 0;
+
+    public Account open(Account a)
+    {
+        this.accounts = new AccountList(a, this.accounts);
+        return a;
+    }
+
+    public void transfer(Account from, Account to, int amount)
+    {
+        if (from.withdraw(amount))
+        {
+            to.deposit(amount);
+        }
+        else
+        {
+            this.failed++;
+        }
+    }
+
+    public int monthEnd()
+    {
+        int total = 0;
+        for (AccountList at = this.accounts; at != null; at = at.next)
+        {
+            at.account.monthEnd();
+            total += at.account.getBalance();
+        }
+        return total;
+    }
+
+    public void report()
+    {
+        for (AccountList at = this.accounts; at != null; at = at.next)
+        {
+            Console.WriteLine("  " + at.account.summary());
+        }
+    }
+}

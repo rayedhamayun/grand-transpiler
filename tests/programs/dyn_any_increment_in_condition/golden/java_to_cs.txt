@@ -1,0 +1,32 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        dynamic i = 0;
+        string seen = "";
+        while (true)
+        {
+            int before = i;
+            i = before + 1;
+            if (!(before < 3))
+            {
+                break;
+            }
+            seen = seen + i;
+        }
+        Console.WriteLine(seen + " " + i);
+        dynamic j = 5;
+        while (true)
+        {
+            j = j - 1;
+            if (!(j > 1))
+            {
+                break;
+            }
+            seen = seen + "-" + j;
+        }
+        Console.WriteLine(seen + " " + j);
+    }
+}

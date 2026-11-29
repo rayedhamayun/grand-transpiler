@@ -1,0 +1,174 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Bank bank = new Bank();
+        Account ann = bank.open("ann");
+        Account bob = bank.open("bob");
+        bank.open("cy");
+        bank.record(500, "ann").record(200, "bob").record(-50, "ann").record(-300, "bob");
+        bank.record(150, new Transfer(ann, bob)).record(900, new Transfer(bob, ann)).record(10, null);
+        bank.record(25, "dee").record(40, new Transfer(bob, bank.find("cy")));
+        bank.settle();
+        Console.WriteLine(bank.statement());
+        bank.record(-1000, "cy").record(5, null);
+        bank.settle();
+        Console.WriteLine(bank.statement());
+    }
+}
+
+public class Account
+{
+    public string id;
+    public int balance = 0;
+    public int changes = 0;
+    public Account next = null;
+
+    public Account(string id)
+    {
+        this.id = id;
+    }
+}
+
+public class Transfer
+{
+    public Account from;
+    public Account to;
+
+    public Transfer(Account from, Account to)
+    {
+        this.from = from;
+        this.to = to;
+    }
+}
+
+public class Txn
+{
+    public dynamic amount;
+    public dynamic memo;
+    public Txn next = null;
+
+    public Txn(dynamic amount, dynamic memo)
+    {
+        this.amount = amount;
+        this.memo = memo;
+    }
+}
+
+public class Bank
+{
+    public Account accounts = null;
+    public Txn first = null;
+    public Txn last = null;
+    public int rejected = 0;
+
+    public Account open(string id)
+    {
+        Account a = new Account(id);
+        a.next = this.accounts;
+        this.accounts = a;
+        return a;
+    }
+
+    public Account find(string id)
+    {
+        Account a = this.accounts;
+        while (a != null)
+        {
+            if (a.id == id)
+            {
+                return a;
+            }
+            a = a.next;
+        }
+        return null;
+    }
+
+    public Bank record(dynamic amount, dynamic memo)
+    {
+        Txn t = new Txn(amount, memo);
+        if (this.last == null)
+        {
+            this.first = t;
+        }
+        else
+        {
+            this.last.next = t;
+        }
+        this.last = t;
+        return this;
+    }
+
+    public string apply(Txn t)
+    {
+        dynamic amount = t.amount;
+        dynamic memo = t.memo;
+        if (memo == null)
+        {
+            Account a_2 = this.accounts;
+            int paid = 0;
+            while (a_2 != null)
+            {
+                dynamic interest = a_2.balance * amount / 100;
+                a_2.balance += interest;
+                a_2.changes++;
+                paid += interest;
+                a_2 = a_2.next;
+            }
+            return "interest " + amount + "% paid " + paid;
+        }
+        if (memo is Transfer)
+        {
+            if (memo.from.balance < amount)
+            {
+                this.rejected++;
+                return "rejected transfer of " + amount + " from " + memo.from.id;
+            }
+            memo.from.balance -= amount;
+            memo.to.balance += amount;
+            memo.from.changes++;
+            memo.to.changes++;
+            return "moved " + amount + " " + memo.from.id + "->" + memo.to.id;
+        }
+        Account a = this.find(memo);
+        if (a == null)
+        {
+            this.rejected++;
+            return "no account " + memo;
+        }
+        if (a.balance + amount < 0)
+        {
+            this.rejected++;
+            return "rejected withdrawal of " + -amount + " from " + memo;
+        }
+        a.balance += amount;
+        a.changes++;
+        return (amount < 0 ? "withdrew " + -amount : "deposited " + amount) + " " + memo;
+    }
+
+    public void settle()
+    {
+        Txn t = this.first;
+        while (t != null)
+        {
+            Console.WriteLine(this.apply(t));
+            t = t.next;
+        }
+        this.first = null;
+        this.last = null;
+    }
+
+    public string statement()
+    {
+        string @out = "";
+        Account a = this.accounts;
+        while (a != null)
+        {
+            @out = @out + a.id + "=" + a.balance + "(" + a.changes + ") ";
+            a = a.next;
+        }
+        return @out + "rejected " + this.rejected;
+    }
+}

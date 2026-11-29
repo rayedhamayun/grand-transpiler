@@ -1,0 +1,70 @@
+using System;
+
+public class Prog
+{
+    public static int score(IntOrBool v)
+    {
+        if (v.isBool())
+        {
+            return v.asBool() ? 100 : -100;
+        }
+        return v.asInt() * 10;
+    }
+
+    public static void run()
+    {
+        IntOrBool v = IntOrBool.ofBool(true);
+        int total = score(IntOrBool.ofBool(v.asBool()));
+        v = IntOrBool.ofInt(3);
+        total += score(IntOrBool.ofInt(v.asInt()));
+        v = IntOrBool.ofBool(false);
+        total += score(IntOrBool.ofBool(v.asBool()));
+        v = IntOrBool.ofInt(-1);
+        total += score(IntOrBool.ofInt(v.asInt()));
+        Console.WriteLine(total);
+        Console.WriteLine(score(IntOrBool.ofInt(7)) + " " + score(IntOrBool.ofBool(true)));
+    }
+}
+
+public class IntOrBool
+{
+    private int tag;
+    private int intValue;
+    private bool boolValue;
+
+    public static IntOrBool ofInt(int value)
+    {
+        IntOrBool result = new IntOrBool();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrBool ofBool(bool value)
+    {
+        IntOrBool result = new IntOrBool();
+        result.tag = 1;
+        result.boolValue = value;
+        return result;
+    }
+
+    public bool isInt()
+    {
+        return this.tag == 0;
+    }
+
+    public bool isBool()
+    {
+        return this.tag == 1;
+    }
+
+    public int asInt()
+    {
+        return this.intValue;
+    }
+
+    public bool asBool()
+    {
+        return this.boolValue;
+    }
+}

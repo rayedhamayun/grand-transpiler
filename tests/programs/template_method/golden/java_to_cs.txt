@@ -1,0 +1,75 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Squares s = new Squares();
+        Console.WriteLine(s.render());
+        Console.WriteLine(s.render());
+        Console.WriteLine(new Countdown(5).render());
+    }
+}
+
+public abstract class Report
+{
+    public int lines = 0;
+
+    public abstract string title();
+
+    public abstract string row(int i);
+
+    public virtual int rows()
+    {
+        return 3;
+    }
+
+    public string render()
+    {
+        string @out = "== " + this.title() + " ==";
+        for (int i = 1; i <= this.rows(); i++)
+        {
+            @out = @out + " | " + this.row(i);
+            this.lines++;
+        }
+        return @out + " (" + this.lines + " lines)";
+    }
+}
+
+public class Squares : Report
+{
+    public override string title()
+    {
+        return "squares";
+    }
+
+    public override string row(int i)
+    {
+        return i + "^2=" + i * i;
+    }
+}
+
+public class Countdown : Report
+{
+    private int from;
+
+    public Countdown(int from)
+    {
+        this.from = from;
+    }
+
+    public override string title()
+    {
+        return "countdown from " + this.from;
+    }
+
+    public override string row(int i)
+    {
+        return "" + (this.from - i + 1);
+    }
+
+    public override int rows()
+    {
+        return this.from;
+    }
+}

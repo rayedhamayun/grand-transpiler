@@ -1,23 +1,23 @@
 public class Prog {
     public static int weight(IntOrBoolOrString value) {
-        if (!value.isInt() && value.isBool()) {
+        if (value.isBool()) {
             return value.asBool() ? 1 : 0;
         }
         if (value.isInt()) {
             return value.asInt() == 0 ? 0 : 2;
         }
-        return !value.isInt() && (!value.isBool() && value.asString().equals("")) ? 0 : 2;
+        return value.asString().equals("") ? 0 : 2;
     }
 
     public static void run() {
         IntOrBoolOrString v = IntOrBoolOrString.ofBool(true);
-        System.out.println(weight(v));
+        System.out.println(weight(IntOrBoolOrString.ofBool(v.asBool())));
         v = IntOrBoolOrString.ofInt(0);
-        System.out.println(weight(v));
+        System.out.println(weight(IntOrBoolOrString.ofInt(v.asInt())));
         v = IntOrBoolOrString.ofString("text");
-        System.out.println(weight(v));
+        System.out.println(weight(IntOrBoolOrString.ofString(v.asString())));
         v = IntOrBoolOrString.ofInt(5);
-        System.out.println(weight(v) + " " + (v.isInt() ? String.valueOf(v.asInt()) : v.isBool() ? v.asBool() ? "True" : "False" : v.asString()));
+        System.out.println(weight(IntOrBoolOrString.ofInt(v.asInt())) + " " + v.asInt());
     }
 }
 

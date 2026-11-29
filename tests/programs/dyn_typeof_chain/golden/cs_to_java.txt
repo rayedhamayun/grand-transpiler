@@ -1,6 +1,6 @@
 public class Prog {
     public static String kind(IntOrBoolOrString v) {
-        return v.isInt() ? "number " + (v.asInt() - 1) : !v.isInt() && !v.isBool() ? "string " + v.asString() : "bool";
+        return v.isInt() ? "number " + (v.asInt() - 1) : v.isString() ? "string " + v.asString() : "bool";
     }
 
     public static void run() {

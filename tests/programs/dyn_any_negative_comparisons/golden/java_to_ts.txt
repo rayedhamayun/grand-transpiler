@@ -1,0 +1,23 @@
+export function band(v: any): string {
+    const n: number = v;
+    if (n < -3) {
+        return "very low";
+    }
+    if (-n > 0) {
+        return "low";
+    }
+    if (n <= 0) {
+        return "zero";
+    }
+    return n >= 10 ? "high" : "mid";
+}
+
+export function run(): void {
+    let v: any = -8;
+    while (v <= 12) {
+        console.log(v + " " + band(v));
+        v = v + 4;
+    }
+    const w: any = 5;
+    console.log(band(w) + " " + band(-w));
+}

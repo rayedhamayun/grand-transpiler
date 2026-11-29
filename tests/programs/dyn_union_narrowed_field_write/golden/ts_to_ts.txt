@@ -1,0 +1,26 @@
+export class Point {
+    x: number = 0;
+    y: number = 0;
+
+    constructor(x: number, y: number) {
+        this.x = x;
+        this.y = y;
+    }
+
+    sum(): number {
+        return this.x + this.y;
+    }
+}
+
+export function reset(v: any): string {
+    if (v instanceof Point) {
+        v.x = 10;
+        return "point now " + v.sum();
+    }
+    return "left " + v;
+}
+
+export function run(): void {
+    console.log(reset(new Point(1, 2)));
+    console.log(reset("text"));
+}

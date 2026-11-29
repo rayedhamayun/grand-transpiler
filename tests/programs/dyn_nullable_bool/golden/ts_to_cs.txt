@@ -15,7 +15,7 @@ public class Prog
         {
             return "undecided";
         }
-        return !(answer == null) && answer.asBool() ? "yes" : "no";
+        return answer.asBool() ? "yes" : "no";
     }
 
     public static void run()

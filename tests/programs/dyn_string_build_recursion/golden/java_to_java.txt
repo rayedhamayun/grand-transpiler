@@ -1,0 +1,13 @@
+public class Prog {
+    public static String countdown(int n, String acc) {
+        if (n == 0) {
+            return acc + "go";
+        }
+        return countdown(n - 1, acc + "" + n + " ");
+    }
+
+    public static void run() {
+        System.out.println(countdown(3, ""));
+        System.out.println(countdown(1, ">"));
+    }
+}

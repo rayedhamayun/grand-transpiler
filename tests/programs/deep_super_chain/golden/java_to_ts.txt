@@ -1,0 +1,62 @@
+export class Vehicle {
+    wheels: number = 0;
+    name: string = "";
+
+    constructor(name: string, wheels: number) {
+        this.name = name;
+        this.wheels = wheels;
+    }
+
+    describe(): string {
+        return this.name + " on " + this.wheels + " wheels";
+    }
+
+    cost(): number {
+        return this.wheels * 100;
+    }
+}
+
+export class Car extends Vehicle {
+    doors: number = 0;
+
+    constructor(name: string, doors: number) {
+        super(name, 4);
+        this.doors = doors;
+    }
+
+    override describe(): string {
+        return super.describe() + ", " + this.doors + " doors";
+    }
+
+    override cost(): number {
+        return super.cost() + this.doors * 50;
+    }
+}
+
+export class SportsCar extends Car {
+    private turbo: boolean = false;
+
+    constructor(name: string, turbo: boolean) {
+        super(name, 2);
+        this.turbo = turbo;
+    }
+
+    override describe(): string {
+        return super.describe() + (this.turbo ? ", turbo" : "");
+    }
+
+    override cost(): number {
+        return super.cost() * 2 + (this.turbo ? 1000 : 0);
+    }
+}
+
+export function quote(v: Vehicle): string {
+    return v.describe() + ": " + v.cost();
+}
+
+export function run(): void {
+    console.log(quote(new Vehicle("cart", 2)));
+    console.log(quote(new Car("sedan", 4)));
+    console.log(quote(new SportsCar("roadster", true)));
+    console.log(quote(new SportsCar("coupe", false)));
+}

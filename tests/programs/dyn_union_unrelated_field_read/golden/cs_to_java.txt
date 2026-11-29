@@ -1,0 +1,56 @@
+public class Prog {
+    public static String describe(BikeOrTruck v) {
+        return (v.isBike() ? v.asBike().label : v.asTruck().label) + " on " + (v.isBike() ? v.asBike().wheels : v.asTruck().wheels) + " wheels";
+    }
+
+    public static void run() {
+        System.out.println(describe(BikeOrTruck.ofTruck(new Truck())));
+        System.out.println(describe(BikeOrTruck.ofBike(new Bike())));
+    }
+}
+
+class Truck {
+    public String label = "truck";
+    public int wheels = 18;
+}
+
+class Bike {
+    public String label = "bike";
+    public int wheels = 2;
+}
+
+class BikeOrTruck {
+    private int tag;
+    private Bike bikeValue;
+    private Truck truckValue;
+
+    public static BikeOrTruck ofBike(Bike value) {
+        final BikeOrTruck result = new BikeOrTruck();
+        result.tag = 0;
+        result.bikeValue = value;
+        return result;
+    }
+
+    public static BikeOrTruck ofTruck(Truck value) {
+        final BikeOrTruck result = new BikeOrTruck();
+        result.tag = 1;
+        result.truckValue = value;
+        return result;
+    }
+
+    public boolean isBike() {
+        return this.tag == 0;
+    }
+
+    public boolean isTruck() {
+        return this.tag == 1;
+    }
+
+    public Bike asBike() {
+        return this.bikeValue;
+    }
+
+    public Truck asTruck() {
+        return this.truckValue;
+    }
+}

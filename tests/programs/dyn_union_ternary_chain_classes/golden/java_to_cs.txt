@@ -1,0 +1,78 @@
+using System;
+
+public class Prog
+{
+    public static string describe(dynamic v)
+    {
+        return v is Circle ? "circle r=" + ((Circle)v).r : v is Square ? "square s=" + ((Square)v).side : "number " + v;
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(describe(new Circle(4)));
+        Console.WriteLine(describe(new Square(9)));
+        Console.WriteLine(describe(12));
+    }
+}
+
+public class Circle
+{
+    public int r;
+
+    public Circle(int r)
+    {
+        this.r = r;
+    }
+
+    public int area()
+    {
+        return 3 * this.r * this.r;
+    }
+
+    public string name()
+    {
+        return "circle";
+    }
+}
+
+public class Square
+{
+    public int side;
+
+    public Square(int side)
+    {
+        this.side = side;
+    }
+
+    public int area()
+    {
+        return this.side * this.side;
+    }
+
+    public string name()
+    {
+        return "square";
+    }
+}
+
+public class Triangle
+{
+    public int @base;
+    public int height;
+
+    public Triangle(int @base, int height)
+    {
+        this.@base = @base;
+        this.height = height;
+    }
+
+    public int area()
+    {
+        return this.@base * this.height / 2;
+    }
+
+    public string name()
+    {
+        return "triangle";
+    }
+}

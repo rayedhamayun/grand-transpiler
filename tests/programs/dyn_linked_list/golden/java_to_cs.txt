@@ -1,0 +1,35 @@
+using System;
+
+public class Prog
+{
+    public static int total(dynamic head)
+    {
+        int sum = 0;
+        dynamic node = head;
+        while (node != null)
+        {
+            sum = sum + ((Node)node).value;
+            node = ((Node)node).next;
+        }
+        return sum;
+    }
+
+    public static void run()
+    {
+        Node list = new Node(1, new Node(2, new Node(3, null)));
+        Console.WriteLine(total(list));
+        Console.WriteLine(total(null));
+    }
+}
+
+public class Node
+{
+    public int value;
+    public dynamic next;
+
+    public Node(int value, dynamic next)
+    {
+        this.value = value;
+        this.next = next;
+    }
+}

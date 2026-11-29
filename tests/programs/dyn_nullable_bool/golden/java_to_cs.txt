@@ -2,20 +2,20 @@ using System;
 
 public class Prog
 {
-    public static int answer = 0;
+    public static dynamic answer = null;
 
     public static void decide(bool yes)
     {
-        answer = yes ? 1 : 2;
+        answer = yes;
     }
 
     public static string show()
     {
-        if (answer == 0)
+        if (answer == null)
         {
             return "undecided";
         }
-        return answer == 1 ? "yes" : "no";
+        return answer ? "yes" : "no";
     }
 
     public static void run()

@@ -23,12 +23,17 @@ class Parrot {
 }
 
 public class Prog {
+    static int meet(Object thing, String who) {
+        if (thing instanceof Robot) {
+            ((Robot) thing).greet(who);
+            return ((Robot) thing).power * 10;
+        }
+        ((Parrot) thing).greet(who);
+        return ((Parrot) thing).power * 10;
+    }
+
     public static void run() {
-        Robot robot = new Robot();
-        robot.greet("cy");
-        System.out.println(robot.power * 10);
-        Parrot parrot = new Parrot();
-        parrot.greet("di");
-        System.out.println(parrot.power * 10);
+        System.out.println(meet(new Robot(), "cy"));
+        System.out.println(meet(new Parrot(), "di"));
     }
 }

@@ -1,0 +1,34 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        dynamic cur = new Countdown(3);
+        while (cur is Countdown)
+        {
+            Console.WriteLine("t-" + ((Countdown)cur).left);
+            cur = ((Countdown)cur).next();
+        }
+        Console.WriteLine(cur);
+    }
+}
+
+public class Countdown
+{
+    public int left;
+
+    public Countdown(int left)
+    {
+        this.left = left;
+    }
+
+    public dynamic next()
+    {
+        if (this.left == 0)
+        {
+            return "liftoff";
+        }
+        return new Countdown(this.left - 1);
+    }
+}

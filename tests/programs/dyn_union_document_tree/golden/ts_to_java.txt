@@ -1,0 +1,81 @@
+public class Prog {
+    public static String render(StringOrElement n) {
+        if (n == null) {
+            return "";
+        }
+        if (n.isString()) {
+            return n.asString();
+        }
+        return "<" + n.asElement().tag + ">" + render(StringOrElement.ofString(n.asElement().first)) + render(n.asElement().second) + "</" + n.asElement().tag + ">";
+    }
+
+    public static int textLength(StringOrElement n) {
+        if (n == null) {
+            return 0;
+        }
+        if (n.isString()) {
+            return n.asString().length();
+        }
+        return textLength(StringOrElement.ofString(n.asElement().first)) + textLength(n.asElement().second);
+    }
+
+    public static void run() {
+        final Element doc = new Element("p", "hi ", StringOrElement.ofElement(new Element("b", "there", null)));
+        System.out.println(render(StringOrElement.ofElement(doc)));
+        System.out.println(textLength(StringOrElement.ofElement(doc)));
+        doc.second.asElement().second = StringOrElement.ofElement(new Element("i", "!", StringOrElement.ofString("?")));
+        System.out.println(render(StringOrElement.ofElement(doc)));
+        System.out.println(textLength(doc.second));
+    }
+}
+
+class Element {
+    public String tag;
+    public String first;
+    public StringOrElement second;
+
+    public Element(String tag, String first, StringOrElement second) {
+        this.tag = tag;
+        this.first = first;
+        this.second = second;
+    }
+}
+
+class StringOrElement {
+    private int tag;
+    private String stringValue;
+    private Element elementValue;
+
+    public static StringOrElement ofString(String value) {
+        final StringOrElement result = new StringOrElement();
+        result.tag = 0;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static StringOrElement ofElement(Element value) {
+        if (value == null) {
+            return null;
+        }
+        final StringOrElement result = new StringOrElement();
+        result.tag = 1;
+        result.elementValue = value;
+        return result;
+    }
+
+    public boolean isString() {
+        return this.tag == 0;
+    }
+
+    public boolean isElement() {
+        return this.tag == 1;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Element asElement() {
+        return this.elementValue;
+    }
+}

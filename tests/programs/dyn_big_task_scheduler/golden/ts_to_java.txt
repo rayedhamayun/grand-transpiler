@@ -1,0 +1,133 @@
+public class Prog {
+    public static int rank(IntOrString p) {
+        if (p.isInt()) {
+            return p.asInt();
+        }
+        if (p.asString().equals("high")) {
+            return 1;
+        }
+        if (p.asString().equals("low")) {
+            return 9;
+        }
+        return 5;
+    }
+
+    public static String dueText(NullableInt due) {
+        return due == null ? "no deadline" : "due day " + due.asInt();
+    }
+
+    public static void run() {
+        final Queue q = new Queue();
+        q.add(new Task("write report", IntOrString.ofString("high"), NullableInt.ofInt(3))).add(new Task("fix bug", IntOrString.ofInt(2), NullableInt.ofInt(1))).add(new Task("lunch", IntOrString.ofString("low"), null));
+        q.add(new Task("review", IntOrString.ofInt(2), null)).add(new Task("deploy", IntOrString.ofString("medium"), NullableInt.ofInt(5))).add(new Task("email", IntOrString.ofInt(1), NullableInt.ofInt(2)));
+        System.out.println(q.size + " tasks");
+        int day = 1;
+        int late = 0;
+        Task t = q.pop();
+        while (t != null) {
+            final NullableInt due = t.due;
+            final boolean isLate = !(due == null) && day > due.asInt();
+            if (isLate) {
+                late++;
+            }
+            System.out.println("day " + day + ": " + t.title + " [" + rank(t.priority) + "] " + dueText(due) + (isLate ? " LATE" : ""));
+            day++;
+            t = q.pop();
+        }
+        System.out.println(late + " late, " + q.size + " left");
+    }
+}
+
+class Task {
+    public String title;
+    public IntOrString priority;
+    public NullableInt due;
+    public Task next = null;
+
+    public Task(String title, IntOrString priority, NullableInt due) {
+        this.title = title;
+        this.priority = priority;
+        this.due = due;
+    }
+}
+
+class Queue {
+    public Task head = null;
+    public int size = 0;
+
+    public Queue add(Task t) {
+        final int r = Prog.rank(t.priority);
+        this.size++;
+        if (this.head == null || Prog.rank(this.head.priority) > r) {
+            t.next = this.head;
+            this.head = t;
+            return this;
+        }
+        Task at = this.head;
+        while (at.next != null && Prog.rank(at.next.priority) <= r) {
+            at = at.next;
+        }
+        t.next = at.next;
+        at.next = t;
+        return this;
+    }
+
+    public Task pop() {
+        final Task t = this.head;
+        if (t != null) {
+            this.head = t.next;
+            this.size--;
+        }
+        return t;
+    }
+}
+
+class IntOrString {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+
+    public static IntOrString ofInt(int value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrString ofString(String value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+}
+
+class NullableInt {
+    private int intValue;
+
+    public static NullableInt ofInt(int value) {
+        final NullableInt result = new NullableInt();
+        result.intValue = value;
+        return result;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+}

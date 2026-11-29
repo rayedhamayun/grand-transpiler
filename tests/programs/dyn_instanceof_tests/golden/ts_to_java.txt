@@ -1,7 +1,7 @@
 public class Prog {
     public static String play(Animal pet) {
         if (pet instanceof Dog) {
-            return ((Dog) pet).name + " " + ((Dog) pet).fetch();
+            return pet.name + " " + ((Dog) pet).fetch();
         }
         return pet.name + " swims";
     }

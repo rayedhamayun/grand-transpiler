@@ -1,0 +1,36 @@
+using System;
+
+public class Prog
+{
+    public static dynamic shared = new Counter();
+
+    public static int bump()
+    {
+        return ((Counter)shared).tick();
+    }
+
+    public static int peek()
+    {
+        return ((Counter)shared).count;
+    }
+
+    public static void run()
+    {
+        bump();
+        bump();
+        Console.WriteLine(peek());
+        shared = new Counter();
+        Console.WriteLine(bump() + peek());
+    }
+}
+
+public class Counter
+{
+    public int count = 0;
+
+    public int tick()
+    {
+        this.count = this.count + 1;
+        return this.count;
+    }
+}

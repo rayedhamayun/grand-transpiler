@@ -1,0 +1,106 @@
+export class Alert {
+    level: number = 0;
+    text: string = "";
+
+    constructor(level: number, text: string) {
+        this.level = level;
+        this.text = text;
+    }
+}
+
+export abstract class Handler {
+    abstract handle(event: any): string;
+}
+
+export class Logger extends Handler {
+    lines: number = 0;
+
+    override handle(event: any): string {
+        this.lines++;
+        if (typeof event === "string") {
+            return "log: " + event;
+        }
+        if (typeof event === "number") {
+            return "log: reading " + event;
+        }
+        return "log: alert " + (event as Alert).text;
+    }
+}
+
+export class Thermostat extends Handler {
+    target: number = 20;
+
+    override handle(event: any): string {
+        if (typeof event === "number") {
+            const diff = event - this.target;
+            return diff > 0 ? "cool by " + diff : diff < 0 ? "heat by " + -diff : "steady";
+        }
+        if (event === "reset") {
+            this.target = 20;
+            return "target reset";
+        }
+        return "ignored";
+    }
+}
+
+export class Pager extends Handler {
+    pages: number = 0;
+
+    override handle(event: any): string {
+        if (event instanceof Alert && (event as Alert).level > 2) {
+            this.pages++;
+            return "page #" + this.pages + ": " + (event as Alert).text;
+        }
+        return "quiet";
+    }
+}
+
+export class Subscription {
+    handler: Handler | null = null;
+    next: Subscription | null = null;
+
+    constructor(handler: Handler, next: Subscription) {
+        this.handler = handler;
+        this.next = next;
+    }
+}
+
+export class Bus {
+    subs: Subscription | null = null;
+    published: number = 0;
+
+    subscribe(h: Handler): void {
+        this.subs = new Subscription(h, this.subs);
+    }
+
+    publish(event: any): void {
+        this.published++;
+        for (let s = this.subs; s !== null; s = s.next) {
+            console.log("  " + s.handler.handle(event));
+        }
+    }
+}
+
+export function run(): void {
+    const bus = new Bus();
+    const log = new Logger();
+    const thermo = new Thermostat();
+    const pager = new Pager();
+    bus.subscribe(log);
+    bus.subscribe(thermo);
+    bus.subscribe(pager);
+    console.log("23:");
+    bus.publish(23);
+    console.log("boot:");
+    bus.publish("boot");
+    console.log("minor alert:");
+    bus.publish(new Alert(1, "disk 80%"));
+    console.log("major alert:");
+    bus.publish(new Alert(3, "disk full"));
+    thermo.target = 25;
+    console.log("18:");
+    bus.publish(18);
+    console.log("reset:");
+    bus.publish("reset");
+    console.log(log.lines + " " + pager.pages + " " + bus.published + " " + thermo.target);
+}

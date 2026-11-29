@@ -1,10 +1,10 @@
 class Parser {
-    String parse(String text) {
+    Object parse(String text) {
         if (text.equals("one")) {
-            return "1";
+            return 1;
         }
         if (text.equals("two")) {
-            return "2";
+            return 2;
         }
         return text;
     }

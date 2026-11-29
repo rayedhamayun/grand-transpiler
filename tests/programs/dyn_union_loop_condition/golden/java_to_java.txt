@@ -1,20 +1,56 @@
 public class Prog {
     public static void run() {
+        IntOrString token = IntOrString.ofInt(3);
         int rounds = 0;
-        String token = "3";
-        while (!token.equals("done")) {
+        while (!(!token.isInt() && token.asString().equals("done"))) {
             rounds++;
             if (rounds >= 3) {
-                token = "done";
+                token = IntOrString.ofString("done");
             } else {
-                token = "" + rounds;
+                token = IntOrString.ofInt(rounds);
             }
         }
-        System.out.println("rounds " + rounds + " ended with " + token);
+        System.out.println("rounds " + rounds + " ended with " + (token.isInt() ? String.valueOf(token.asInt()) : token.asString()));
         int n = 0;
         do {
             n = n + 2;
         } while (n < 7);
         System.out.println(n);
+    }
+}
+
+class IntOrString {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+
+    public static IntOrString ofInt(int value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrString ofString(String value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
     }
 }

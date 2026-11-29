@@ -1,0 +1,21 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        bool on = false;
+        int flips = 0;
+        for (int i = 0; i < 5; i++)
+        {
+            on = !on;
+            if (on)
+            {
+                flips++;
+            }
+        }
+        Console.WriteLine(flips + (on ? " on" : " off"));
+        bool both = on && flips > 2;
+        Console.WriteLine(both ? "both" : "not both");
+    }
+}

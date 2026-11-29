@@ -1,0 +1,57 @@
+public class Prog {
+    public static void run() {
+        System.out.println(new RequestBuilder().build().describe());
+        final RequestBuilder b = new RequestBuilder().post().to("/upload").header("type", "json");
+        System.out.println(b.retry(2).build().describe());
+        System.out.println(b.header("auth", "token").retry(1).build().describe());
+    }
+}
+
+class Request {
+    public String method;
+    public String path;
+    public String headers;
+    public int retries;
+
+    public Request(String method, String path, String headers, int retries) {
+        this.method = method;
+        this.path = path;
+        this.headers = headers;
+        this.retries = retries;
+    }
+
+    public String describe() {
+        return this.method + " " + this.path + " [" + this.headers + "] x" + this.retries;
+    }
+}
+
+class RequestBuilder {
+    private String method = "GET";
+    private String path = "/";
+    private String headers = "";
+    private int retries = 0;
+
+    public RequestBuilder post() {
+        this.method = "POST";
+        return this;
+    }
+
+    public RequestBuilder to(String path) {
+        this.path = path;
+        return this;
+    }
+
+    public RequestBuilder header(String name, String value) {
+        this.headers = this.headers + (this.headers.equals("") ? "" : "; ") + name + "=" + value;
+        return this;
+    }
+
+    public RequestBuilder retry(int times) {
+        this.retries += times;
+        return this;
+    }
+
+    public Request build() {
+        return new Request(this.method, this.path, this.headers, this.retries);
+    }
+}

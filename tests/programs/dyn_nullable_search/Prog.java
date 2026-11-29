@@ -1,16 +1,16 @@
 public class Prog {
-    static int find(int target, int limit) {
+    static Object find(int target, int limit) {
         for (int i = 0; i < limit; i++) {
             if (i * i == target) {
                 return i;
             }
         }
-        return -1;
+        return null;
     }
 
     static void report(int target) {
-        int root = find(target, 20);
-        if (root == -1) {
+        Object root = find(target, 20);
+        if (root == null) {
             System.out.println(target + " is not a square");
         } else {
             System.out.println(target + " is " + root + " squared");

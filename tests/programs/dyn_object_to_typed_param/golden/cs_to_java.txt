@@ -1,0 +1,26 @@
+public class Prog {
+    public static int area(Point p) {
+        return p.x * p.y;
+    }
+
+    public static void run() {
+        Point v = new Point(6, 7);
+        System.out.println(area(v));
+        Point typed = v;
+        System.out.println(typed.sum());
+    }
+}
+
+class Point {
+    public int x;
+    public int y;
+
+    public Point(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum() {
+        return this.x + this.y;
+    }
+}

@@ -1,0 +1,89 @@
+public class Prog {
+    public static void run() {
+        Holder h = new Holder(new Point(1, 2));
+        System.out.println(h.measure());
+        h.item = CircleOrPoint.ofCircle(new Circle(2));
+        System.out.println(h.measure());
+        h.item.asCircle().r = 3;
+        System.out.println(h.measure());
+        h.item = CircleOrPoint.ofPoint(new Point(10, 10));
+        System.out.println(h.measure());
+    }
+}
+
+class Point {
+    public int x;
+    public int y;
+
+    public Point(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum() {
+        return this.x + this.y;
+    }
+}
+
+class Circle {
+    public int r;
+
+    public Circle(int r) {
+        this.r = r;
+    }
+
+    public int area() {
+        return 3 * this.r * this.r;
+    }
+}
+
+class Holder {
+    public CircleOrPoint item;
+
+    public Holder(Point item) {
+        this.item = CircleOrPoint.ofPoint(item);
+    }
+
+    public String measure() {
+        if (this.item.isCircle()) {
+            return "circle " + this.item.asCircle().area();
+        }
+        return "point " + this.item.asPoint().sum();
+    }
+}
+
+class CircleOrPoint {
+    private int tag;
+    private Circle circleValue;
+    private Point pointValue;
+
+    public static CircleOrPoint ofCircle(Circle value) {
+        final CircleOrPoint result = new CircleOrPoint();
+        result.tag = 0;
+        result.circleValue = value;
+        return result;
+    }
+
+    public static CircleOrPoint ofPoint(Point value) {
+        final CircleOrPoint result = new CircleOrPoint();
+        result.tag = 1;
+        result.pointValue = value;
+        return result;
+    }
+
+    public boolean isCircle() {
+        return this.tag == 0;
+    }
+
+    public boolean isPoint() {
+        return this.tag == 1;
+    }
+
+    public Circle asCircle() {
+        return this.circleValue;
+    }
+
+    public Point asPoint() {
+        return this.pointValue;
+    }
+}

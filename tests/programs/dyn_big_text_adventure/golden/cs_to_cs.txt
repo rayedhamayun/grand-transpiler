@@ -1,0 +1,163 @@
+using System;
+
+public class Prog
+{
+    public static Command script()
+    {
+        Command words = new Command("look", new Command("take", new Command("n", new Command("take", new Command("e", null)))));
+        Command last = words;
+        while (last.next != null)
+        {
+            last = last.next;
+        }
+        last.next = new Command("s", new Command("e", new Command("take", new Command("w", new Command("n", new Command("e", new Command("take", new Command("look", new Command("x", null)))))))));
+        return words;
+    }
+
+    public static void run()
+    {
+        Room hall = new Room("hall");
+        Room library = new Room("library");
+        Room vault = new Room("vault");
+        Room garden = new Room("garden");
+        hall.north = library;
+        library.south = hall;
+        library.east = vault;
+        vault.west = library;
+        hall.east = garden;
+        garden.west = hall;
+        hall.item = 10;
+        library.item = "the key is in the garden";
+        vault.item = 100;
+        vault.locked = true;
+        garden.item = new Key("vault");
+        Player p = new Player(hall);
+        Command c = script();
+        while (c != null)
+        {
+            string result = c.text == "take" ? p.take() : c.text == "look" ? p.look() : p.move(c.text);
+            Console.WriteLine("> " + c.text + ": " + result);
+            c = c.next;
+        }
+        Console.WriteLine(p.gold + " gold, " + p.moves + " moves, notes " + p.notes);
+    }
+}
+
+public class Key
+{
+    public string door;
+
+    public Key(string door)
+    {
+        this.door = door;
+    }
+}
+
+public class Room
+{
+    public string name;
+    public dynamic north = null;
+    public dynamic south = null;
+    public dynamic east = null;
+    public dynamic west = null;
+    public dynamic item = null;
+    public bool locked = false;
+
+    public Room(string name)
+    {
+        this.name = name;
+    }
+}
+
+public class Player
+{
+    public dynamic room;
+    public int gold = 0;
+    public dynamic carrying = null;
+    public string notes = "";
+    public int moves = 0;
+
+    public Player(dynamic room)
+    {
+        this.room = room;
+    }
+
+    public string move(string dir)
+    {
+        dynamic next = null;
+        if (dir == "n")
+        {
+            next = this.room.north;
+        }
+        else if (dir == "s")
+        {
+            next = this.room.south;
+        }
+        else if (dir == "e")
+        {
+            next = this.room.east;
+        }
+        else if (dir == "w")
+        {
+            next = this.room.west;
+        }
+        if (next == null)
+        {
+            return "you can't go that way";
+        }
+        if (next.locked)
+        {
+            if (this.carrying != null && object.Equals(this.carrying.door, next.name))
+            {
+                next.locked = false;
+                this.carrying = null;
+            }
+            else
+            {
+                return "the " + next.name + " is locked";
+            }
+        }
+        this.room = next;
+        this.moves++;
+        return "you enter the " + next.name;
+    }
+
+    public string take()
+    {
+        dynamic it = this.room.item;
+        if (it == null)
+        {
+            return "nothing here";
+        }
+        this.room.item = null;
+        if (it is int)
+        {
+            this.gold += it;
+            return "you pick up " + it + " gold";
+        }
+        if (it is string)
+        {
+            this.notes = this.notes + "[" + it + "]";
+            return "you read: " + it;
+        }
+        this.carrying = it;
+        return "you take the key to the " + it.door;
+    }
+
+    public string look()
+    {
+        return "you are in the " + this.room.name + " with " + this.gold + " gold" + (this.room.item == null ? "" : "; something is here");
+    }
+}
+
+public class Command
+{
+    public string text;
+    public Command next;
+
+    public Command(string text, Command next)
+    {
+        this.text = text;
+        this.next = next;
+    }
+}

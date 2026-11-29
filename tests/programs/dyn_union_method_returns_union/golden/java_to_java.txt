@@ -1,0 +1,89 @@
+public class Prog {
+    public static void run() {
+        Parser p = new Parser();
+        IntOrStringOrPoint a = p.parse("origin");
+        IntOrStringOrPoint b = p.parse("seven");
+        IntOrStringOrPoint c = p.parse("other");
+        System.out.println(a.isPoint() ? "point " + a.asPoint().sum() : "not a point");
+        System.out.println(b.isInt() ? "number " + b.asInt() * 3 : "not a number");
+        System.out.println(c.isString() ? "text " + c.asString() : "not text");
+    }
+}
+
+class Point {
+    public int x;
+    public int y;
+
+    public Point(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum() {
+        return this.x + this.y;
+    }
+}
+
+class Parser {
+    public IntOrStringOrPoint parse(String text) {
+        if (text.equals("origin")) {
+            return IntOrStringOrPoint.ofPoint(new Point(0, 0));
+        }
+        if (text.equals("seven")) {
+            return IntOrStringOrPoint.ofInt(7);
+        }
+        return IntOrStringOrPoint.ofString(text);
+    }
+}
+
+class IntOrStringOrPoint {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+    private Point pointValue;
+
+    public static IntOrStringOrPoint ofInt(int value) {
+        final IntOrStringOrPoint result = new IntOrStringOrPoint();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrPoint ofString(String value) {
+        final IntOrStringOrPoint result = new IntOrStringOrPoint();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrPoint ofPoint(Point value) {
+        final IntOrStringOrPoint result = new IntOrStringOrPoint();
+        result.tag = 2;
+        result.pointValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public boolean isPoint() {
+        return this.tag == 2;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Point asPoint() {
+        return this.pointValue;
+    }
+}

@@ -1,0 +1,23 @@
+public class Prog {
+    public static int calls = 0;
+
+    public static boolean check(boolean result) {
+        calls = calls + 1;
+        return result;
+    }
+
+    public static void run() {
+        boolean yes = true;
+        boolean no = false;
+        if (no && check(true)) {
+            System.out.println("never");
+        }
+        if (yes || check(true)) {
+            System.out.println("short");
+        }
+        if (yes && check(true)) {
+            System.out.println("both");
+        }
+        System.out.println("calls " + calls);
+    }
+}

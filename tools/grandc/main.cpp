@@ -6,6 +6,7 @@
 //   grandc input.ts --to java --show-plan
 //   grandc input.ts --to java --llm-pass     (then improve idioms with Claude)
 //   grandc --features
+//   grandc --batch jobs.tsv   (many translations in one process, for tests)
 
 #include "grand/Core/Transpiler.h"
 #include "grand/Features/Lowering.h"
@@ -24,6 +25,7 @@ static void usage() {
                "[--class <name>] [--show-plan]\n"
                "              [--llm-pass [--llm-model <id>] [--llm-effort <level>]]\n";
   std::cerr << "       grandc --features\n";
+  std::cerr << "       grandc --batch <jobs file>\n";
   std::cerr << "languages:";
   for (const LanguagePlugin *language : allLanguages())
     std::cerr << " " << language->name();
@@ -76,7 +78,67 @@ static std::string stemOf(const std::string &path) {
   return name.substr(0, name.find_last_of('.'));
 }
 
+// Runs one translation per line of `jobsPath`, each `input<TAB>language<TAB>
+// output<TAB>class`, and prints `ok<TAB>output` or `error<TAB>output<TAB>
+// messages` for each. Starting grandc once for many translations is what makes
+// the end-to-end tests fast.
+static int runBatch(const std::string &jobsPath) {
+  std::ifstream jobs(jobsPath);
+  if (!jobs) {
+    std::cerr << "grandc: cannot read " << jobsPath << "\n";
+    return 1;
+  }
+  std::string line;
+  while (std::getline(jobs, line)) {
+    if (!line.empty() && line.back() == '\r')
+      line.pop_back();
+    if (line.empty())
+      continue;
+    std::vector<std::string> fields;
+    size_t start = 0;
+    for (size_t tab; (tab = line.find('\t', start)) != std::string::npos; start = tab + 1)
+      fields.push_back(line.substr(start, tab - start));
+    fields.push_back(line.substr(start));
+    if (fields.size() != 4) {
+      std::cout << "error\t" << line << "\tmalformed job\n";
+      continue;
+    }
+    const std::string &input = fields[0], &output = fields[2];
+    const LanguagePlugin *from = findLanguageByExtension(extensionOf(input));
+    const LanguagePlugin *to = findLanguage(fields[1]);
+    std::ifstream file(input, std::ios::binary);
+    std::stringstream buffer;
+    buffer << file.rdbuf();
+    std::string messages;
+    std::string result;
+    Diagnostics diagnostics;
+    if (!file || !from || !to) {
+      messages = "cannot read the input or unknown language";
+    } else {
+      TranspileRequest request;
+      request.source = buffer.str();
+      request.fileName = input;
+      request.from = from;
+      request.to = to;
+      request.options.className = fields[3];
+      result = transpile(request, diagnostics);
+      for (const Diagnostic &diagnostic : diagnostics.all())
+        if (diagnostic.severity == Diagnostic::Severity::Error)
+          messages += (messages.empty() ? "" : " | ") + diagnostic.format(input);
+    }
+    if (messages.empty()) {
+      std::ofstream(output, std::ios::binary) << result;
+      std::cout << "ok\t" << output << "\n";
+    } else {
+      std::cout << "error\t" << output << "\t" << messages << "\n";
+    }
+  }
+  return 0;
+}
+
 int main(int argc, char **argv) {
+  if (argc == 3 && std::string(argv[1]) == "--batch")
+    return runBatch(argv[2]);
   std::string input, output, targetName, className;
   bool emitIR = false, showPlan = false, llmPass = false;
   IdiomPassOptions llmOptions;

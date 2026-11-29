@@ -1,15 +1,15 @@
 public class Prog {
-    static int answer = 0;
+    static Object answer = null;
 
     static void decide(boolean yes) {
-        answer = yes ? 1 : 2;
+        answer = yes;
     }
 
     static String show() {
-        if (answer == 0) {
+        if (answer == null) {
             return "undecided";
         }
-        return answer == 1 ? "yes" : "no";
+        return (Boolean) answer ? "yes" : "no";
     }
 
     public static void run() {

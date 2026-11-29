@@ -2,13 +2,12 @@ using System;
 
 public class Prog
 {
-    public static string present(int value)
+    public static string present(dynamic value)
     {
-        return value != 0 ? "present" : "empty";
-    }
-
-    public static string present(string value)
-    {
+        if (value is int)
+        {
+            return value != 0 ? "present" : "empty";
+        }
         return value != "" ? "present" : "empty";
     }
 

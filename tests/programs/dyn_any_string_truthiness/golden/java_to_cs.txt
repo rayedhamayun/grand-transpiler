@@ -1,0 +1,32 @@
+using System;
+
+public class Prog
+{
+    public static string present(dynamic s)
+    {
+        return !object.Equals(s, "") ? "yes " + s : "no";
+    }
+
+    public static dynamic firstNonEmpty(dynamic a, dynamic b)
+    {
+        if (!object.Equals(a, ""))
+        {
+            return a;
+        }
+        return b;
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(present(""));
+        Console.WriteLine(present("a"));
+        Console.WriteLine(firstNonEmpty("", "fallback"));
+        Console.WriteLine(firstNonEmpty("first", "fallback"));
+        dynamic s = "";
+        while (object.Equals(s, ""))
+        {
+            s = s + "filled";
+        }
+        Console.WriteLine(s);
+    }
+}

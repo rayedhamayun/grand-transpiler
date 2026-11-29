@@ -1,0 +1,24 @@
+public class Prog {
+    public static void run() {
+        int i = 0;
+        String seen = "";
+        while (true) {
+            int before = i;
+            i = before + 1;
+            if (!(before < 3)) {
+                break;
+            }
+            seen = seen + i;
+        }
+        System.out.println(seen + " " + i);
+        int j = 5;
+        while (true) {
+            j = j - 1;
+            if (!(j > 1)) {
+                break;
+            }
+            seen = seen + "-" + j;
+        }
+        System.out.println(seen + " " + j);
+    }
+}

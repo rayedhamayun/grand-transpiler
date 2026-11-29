@@ -1,8 +1,8 @@
 public class Prog {
-    static String nickname = "";
+    static Object nickname = null;
 
     static String greeting() {
-        return nickname.equals("") ? "hello stranger" : "hello " + nickname;
+        return nickname == null ? "hello stranger" : "hello " + nickname;
     }
 
     public static void run() {

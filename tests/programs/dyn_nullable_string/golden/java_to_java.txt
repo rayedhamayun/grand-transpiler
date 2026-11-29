@@ -1,13 +1,27 @@
 public class Prog {
-    public static String nickname = "";
+    public static NullableString nickname = null;
 
     public static String greeting() {
-        return nickname.equals("") ? "hello stranger" : "hello " + nickname;
+        return nickname == null ? "hello stranger" : "hello " + nickname.asString();
     }
 
     public static void run() {
         System.out.println(greeting());
-        nickname = "sam";
+        nickname = NullableString.ofString("sam");
         System.out.println(greeting());
+    }
+}
+
+class NullableString {
+    private String stringValue;
+
+    public static NullableString ofString(String value) {
+        final NullableString result = new NullableString();
+        result.stringValue = value;
+        return result;
+    }
+
+    public String asString() {
+        return this.stringValue;
     }
 }

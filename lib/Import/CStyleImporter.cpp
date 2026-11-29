@@ -1213,6 +1213,31 @@ Value CStyleImporter::conditionExpr(TSNode node) {
 Value CStyleImporter::logical(TSNode node, bool coerce) {
   TSNode left = field(node, "left"), right = field(node, "right");
   Value lhs = coerce ? conditionExpr(left) : requiredExpr(left);
+  // `a && b` on a dynamic `a` is `a ? b : a`, and `a || b` is `a ? a : b`. The
+  // left side is read again, so it must be a plain variable or field.
+  if (isa<AnyType>(lhs.getType())) {
+    std::string leftKind = kind(unwrapParens(left));
+    if (leftKind != "identifier" && leftKind != "member_expression" &&
+        leftKind != "member_access_expression" && leftKind != "field_access")
+      fail(left, "value-returning '&&' and '||' need a variable or field on the left");
+    bool isAnd = operatorOf(node) == "&&";
+    Value condition = toBoolean(left, lhs);
+    OperationState state(loc(node), TernaryOp::getOperationName());
+    state.addOperands(condition);
+    Region *thenRegion = state.addRegion();
+    Region *elseRegion = state.addRegion();
+    for (auto [region, side] : {std::pair{thenRegion, isAnd ? right : left},
+                                {elseRegion, isAnd ? left : right}}) {
+      region->push_back(new Block());
+      OpBuilder::InsertionGuard guard(builder);
+      builder.setInsertionPointToEnd(&region->front());
+      Value value = requiredExpr(side);
+      this->coerce(value, anyType());
+      RegionResultOp::create(builder, loc(side), value);
+    }
+    state.addTypes(anyType());
+    return builder.create(state)->getResult(0);
+  }
   if (!isa<BoolType>(lhs.getType()))
     fail(left, "value-returning '&&' and '||' on non-booleans are not supported");
 
@@ -1974,9 +1999,11 @@ Value CStyleImporter::typeTest(TSNode node, Value value, Type type) {
 
 Value CStyleImporter::instanceOf(TSNode node, Value value, TSNode typeNode) {
   if (isa<AnyType>(value.getType())) {
-    if (!findClass(text(typeNode)))
-      fail(typeNode, "unknown class '" + text(typeNode) + "'");
-    return typeTest(node, value, classType(text(typeNode)));
+    if (findClass(text(typeNode)))
+      return typeTest(node, value, classType(text(typeNode)));
+    if (Type type = boxedType(text(typeNode)))
+      return typeTest(node, value, type);
+    fail(typeNode, "unknown class '" + text(typeNode) + "'");
   }
   ClassInfo *from = classOfType(value.getType());
   ClassInfo *to = findClass(text(typeNode));
@@ -1994,14 +2021,27 @@ Value CStyleImporter::instanceOf(TSNode node, Value value, TSNode typeNode) {
 }
 
 Value CStyleImporter::castTo(TSNode node, TSNode typeNode, TSNode valueNode) {
-  if (text(typeNode) == "dynamic" || text(typeNode) == "any") {
+  // `(Object) x` and `(object) x` make a value dynamic, as `x as any` does.
+  std::string typeName = text(typeNode);
+  if (typeName == "dynamic" || typeName == "any" || typeName == "Object" || typeName == "object") {
     Value value = requiredExpr(valueNode);
     coerce(value, anyType());
     return value;
   }
   ClassInfo *to = findClass(text(typeNode));
-  if (!to)
-    unsupported(node);
+  // `(Integer) x`, `(int) x`: a checked conversion of a dynamic value.
+  if (!to) {
+    Type type = boxedType(text(typeNode));
+    if (!type)
+      unsupported(node);
+    Value value = requiredExpr(valueNode);
+    if (value.getType() == type)
+      return value;
+    if (!isa<AnyType>(value.getType()))
+      fail(node, "only a dynamic value can be cast to '" + text(typeNode) + "'");
+    coerce(value, type);
+    return value;
+  }
   Value value = requiredExpr(valueNode);
   Type target = classType(to->name);
   if (coerce(value, target))

@@ -1,0 +1,66 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Cell c = new Cell();
+        Console.WriteLine(c.show());
+        c.setText("abc");
+        Console.WriteLine(c.show());
+        c.setNumber(41);
+        Console.WriteLine(c.show());
+        c.setPoint(2, 5);
+        Console.WriteLine(c.show());
+    }
+}
+
+public class Point
+{
+    public int x;
+    public int y;
+
+    public Point(int x, int y)
+    {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum()
+    {
+        return this.x + this.y;
+    }
+}
+
+public class Cell
+{
+    public dynamic value = 0;
+
+    public void setText(string t)
+    {
+        this.value = t;
+    }
+
+    public void setNumber(int n)
+    {
+        this.value = n;
+    }
+
+    public void setPoint(int x, int y)
+    {
+        this.value = new Point(x, y);
+    }
+
+    public string show()
+    {
+        if (this.value is int)
+        {
+            return "number " + (this.value + 1);
+        }
+        if (this.value is Point)
+        {
+            return "point " + this.value.sum();
+        }
+        return "text " + this.value;
+    }
+}

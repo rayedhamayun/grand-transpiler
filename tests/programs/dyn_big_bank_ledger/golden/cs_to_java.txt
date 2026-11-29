@@ -1,0 +1,183 @@
+public class Prog {
+    public static void run() {
+        Bank bank = new Bank();
+        Account ann = bank.open("ann");
+        Account bob = bank.open("bob");
+        bank.open("cy");
+        bank.record(500, StringOrTransfer.ofString("ann")).record(200, StringOrTransfer.ofString("bob")).record(-50, StringOrTransfer.ofString("ann")).record(-300, StringOrTransfer.ofString("bob"));
+        bank.record(150, StringOrTransfer.ofTransfer(new Transfer(ann, bob))).record(900, StringOrTransfer.ofTransfer(new Transfer(bob, ann))).record(10, null);
+        bank.record(25, StringOrTransfer.ofString("dee")).record(40, StringOrTransfer.ofTransfer(new Transfer(bob, bank.find("cy"))));
+        bank.settle();
+        System.out.println(bank.statement());
+        bank.record(-1000, StringOrTransfer.ofString("cy")).record(5, null);
+        bank.settle();
+        System.out.println(bank.statement());
+    }
+}
+
+class Account {
+    public String id;
+    public int balance = 0;
+    public int changes = 0;
+    public Account next = null;
+
+    public Account(String id) {
+        this.id = id;
+    }
+}
+
+class Transfer {
+    public Account from;
+    public Account to;
+
+    public Transfer(Account from, Account to) {
+        this.from = from;
+        this.to = to;
+    }
+}
+
+class Txn {
+    public int amount;
+    public StringOrTransfer memo;
+    public Txn next = null;
+
+    public Txn(int amount, StringOrTransfer memo) {
+        this.amount = amount;
+        this.memo = memo;
+    }
+}
+
+class Bank {
+    public Account accounts = null;
+    public Txn first = null;
+    public Txn last = null;
+    public int rejected = 0;
+
+    public Account open(String id) {
+        Account a = new Account(id);
+        a.next = this.accounts;
+        this.accounts = a;
+        return a;
+    }
+
+    public Account find(String id) {
+        Account a = this.accounts;
+        while (a != null) {
+            if (a.id.equals(id)) {
+                return a;
+            }
+            a = a.next;
+        }
+        return null;
+    }
+
+    public Bank record(int amount, StringOrTransfer memo) {
+        Txn t = new Txn(amount, memo);
+        if (this.last == null) {
+            this.first = t;
+        } else {
+            this.last.next = t;
+        }
+        this.last = t;
+        return this;
+    }
+
+    public String apply(Txn t) {
+        int amount = t.amount;
+        StringOrTransfer memo = t.memo;
+        if (memo == null) {
+            Account acct = this.accounts;
+            int paid = 0;
+            while (acct != null) {
+                int interest = acct.balance * amount / 100;
+                acct.balance += interest;
+                acct.changes++;
+                paid += interest;
+                acct = acct.next;
+            }
+            return "interest " + amount + "% paid " + paid;
+        }
+        if (memo.isTransfer()) {
+            if (memo.asTransfer().from.balance < amount) {
+                this.rejected++;
+                return "rejected transfer of " + amount + " from " + memo.asTransfer().from.id;
+            }
+            memo.asTransfer().from.balance -= amount;
+            memo.asTransfer().to.balance += amount;
+            memo.asTransfer().from.changes++;
+            memo.asTransfer().to.changes++;
+            return "moved " + amount + " " + memo.asTransfer().from.id + "->" + memo.asTransfer().to.id;
+        }
+        Account a = this.find(memo.asString());
+        if (a == null) {
+            this.rejected++;
+            return "no account " + memo.asString();
+        }
+        if (a.balance + amount < 0) {
+            this.rejected++;
+            return "rejected withdrawal of " + -amount + " from " + memo.asString();
+        }
+        a.balance += amount;
+        a.changes++;
+        return (amount < 0 ? "withdrew " + -amount : "deposited " + amount) + " " + memo.asString();
+    }
+
+    public void settle() {
+        Txn t = this.first;
+        while (t != null) {
+            System.out.println(this.apply(t));
+            t = t.next;
+        }
+        this.first = null;
+        this.last = null;
+    }
+
+    public String statement() {
+        String out_ = "";
+        Account a = this.accounts;
+        while (a != null) {
+            out_ = out_ + a.id + "=" + a.balance + "(" + a.changes + ") ";
+            a = a.next;
+        }
+        return out_ + "rejected " + this.rejected;
+    }
+}
+
+class StringOrTransfer {
+    private int tag;
+    private String stringValue;
+    private Transfer transferValue;
+
+    public static StringOrTransfer ofString(String value) {
+        final StringOrTransfer result = new StringOrTransfer();
+        result.tag = 0;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static StringOrTransfer ofTransfer(Transfer value) {
+        if (value == null) {
+            return null;
+        }
+        final StringOrTransfer result = new StringOrTransfer();
+        result.tag = 1;
+        result.transferValue = value;
+        return result;
+    }
+
+    public boolean isString() {
+        return this.tag == 0;
+    }
+
+    public boolean isTransfer() {
+        return this.tag == 1;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Transfer asTransfer() {
+        return this.transferValue;
+    }
+}

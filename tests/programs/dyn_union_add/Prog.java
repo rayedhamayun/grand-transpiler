@@ -1,12 +1,19 @@
 public class Prog {
+    static Object twice(Object value) {
+        if (value instanceof Integer) {
+            return (Integer) value + (Integer) value;
+        }
+        return (String) value + (String) value;
+    }
+
     public static void run() {
-        System.out.println(21 + 21);
-        System.out.println("ab" + "ab");
-        int number = 4;
-        number = number + number;
-        System.out.println(number);
-        String text = "x";
-        text = text + text;
-        System.out.println(text);
+        System.out.println(twice(21));
+        System.out.println(twice("ab"));
+        Object mixed = 4;
+        mixed = twice(mixed);
+        System.out.println(mixed);
+        mixed = "x";
+        mixed = twice(mixed);
+        System.out.println(mixed);
     }
 }

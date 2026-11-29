@@ -1,10 +1,10 @@
 public class Prog {
     public static void run() {
         IntOrString acc = IntOrString.ofInt(1);
-        acc = acc.isInt() ? IntOrString.ofInt(acc.asInt() + 2) : IntOrString.ofString(acc.asString() + 2);
+        acc = IntOrString.ofInt(acc.asInt() + 2);
         System.out.println(acc.isInt() ? String.valueOf(acc.asInt()) : acc.asString());
         acc = IntOrString.ofString("v");
-        acc = acc.isInt() ? IntOrString.ofInt(acc.asInt() + 3) : IntOrString.ofString(acc.asString() + 3);
+        acc = IntOrString.ofString(acc.asString() + 3);
         System.out.println(acc.isInt() ? String.valueOf(acc.asInt()) : acc.asString());
     }
 }

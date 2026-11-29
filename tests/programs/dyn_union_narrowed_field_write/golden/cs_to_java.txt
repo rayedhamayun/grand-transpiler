@@ -1,0 +1,64 @@
+public class Prog {
+    public static String reset(StringOrPoint v) {
+        if (v.isPoint()) {
+            v.asPoint().x = 10;
+            return "point now " + v.asPoint().sum();
+        }
+        return "left " + v.asString();
+    }
+
+    public static void run() {
+        System.out.println(reset(StringOrPoint.ofPoint(new Point(1, 2))));
+        System.out.println(reset(StringOrPoint.ofString("text")));
+    }
+}
+
+class Point {
+    public int x;
+    public int y;
+
+    public Point(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum() {
+        return this.x + this.y;
+    }
+}
+
+class StringOrPoint {
+    private int tag;
+    private String stringValue;
+    private Point pointValue;
+
+    public static StringOrPoint ofString(String value) {
+        final StringOrPoint result = new StringOrPoint();
+        result.tag = 0;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static StringOrPoint ofPoint(Point value) {
+        final StringOrPoint result = new StringOrPoint();
+        result.tag = 1;
+        result.pointValue = value;
+        return result;
+    }
+
+    public boolean isString() {
+        return this.tag == 0;
+    }
+
+    public boolean isPoint() {
+        return this.tag == 1;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Point asPoint() {
+        return this.pointValue;
+    }
+}

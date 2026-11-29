@@ -111,6 +111,35 @@ protected:
 
   bool overridesAreExplicit() const override { return true; }
 
+  // `x is T && rest` (or `||`), from the misparse `x is (T && rest)`. Longer
+  // chains nest to the left: `x is A || x is B || x is C` parses as
+  // `x is ((A || x is B) || x is C)`.
+  Value patternThenLogic(TSNode node, TSNode subject, TSNode combined) {
+    TSNode left = field(combined, "left");
+    TSNode rest = field(combined, "right");
+    Value lhs;
+    if (kind(left) == "binary_expression" &&
+        (operatorOf(left) == "&&" || operatorOf(left) == "||")) {
+      lhs = patternThenLogic(node, subject, left);
+    } else {
+      std::string name = text(left);
+      if (name != "int" && name != "bool" && name != "string" && !findClass(name))
+        fail(node, "only 'is T' and 'is null' patterns are supported");
+      lhs = typeTest(node, requiredExpr(subject), parseType(left));
+    }
+    auto build = [&](auto op) {
+      Region &region = op.getRhs();
+      region.push_back(new Block());
+      OpBuilder::InsertionGuard guard(builder);
+      builder.setInsertionPointToEnd(&region.front());
+      RegionResultOp::create(builder, loc(rest), conditionExpr(rest));
+      return Value(op.getResult());
+    };
+    if (operatorOf(combined) == "&&")
+      return build(LogicalAndOp::create(builder, loc(node), boolType(), lhs));
+    return build(LogicalOrOp::create(builder, loc(node), boolType(), lhs));
+  }
+
   // `i * j` in argument position parses as declaring a pointer `j`.
   Value importLanguageExpr(TSNode node) override {
     // `x is int`, `x is C`: a test of the type a value holds.
@@ -127,6 +156,12 @@ protected:
     if (kind(node) == "is_pattern_expression") {
       TSNode pattern = field(node, "pattern");
       auto parts = namedChildren(pattern);
+      // The grammar reads `a is Point && b is int` as `a is (Point && b is int)`;
+      // C# reads it as `(a is Point) && (b is int)`, since Point is a type.
+      if (kind(pattern) == "constant_pattern" && parts.size() == 1 &&
+          kind(parts[0]) == "binary_expression" &&
+          (operatorOf(parts[0]) == "&&" || operatorOf(parts[0]) == "||"))
+        return patternThenLogic(node, field(node, "expression"), parts[0]);
       if (kind(pattern) == "constant_pattern" && parts.size() == 1) {
         if (kind(parts[0]) == "null_literal") {
           Value value = requiredExpr(field(node, "expression"));
@@ -136,7 +171,11 @@ protected:
         if (kind(parts[0]) == "identifier" && findClass(text(parts[0])))
           return instanceOf(node, requiredExpr(field(node, "expression")), parts[0]);
       }
-      fail(node, "only 'is C' and 'is null' patterns are supported");
+      // `x is int`, `x is Point` written as a type pattern.
+      std::string name = text(pattern);
+      if (name == "int" || name == "bool" || name == "string" || findClass(name))
+        return typeTest(node, requiredExpr(field(node, "expression")), parseType(pattern));
+      fail(node, "only 'is T' and 'is null' patterns are supported");
     }
     if (kind(node) == "declaration_expression") {
       TSNode typeNode = field(node, "type");
@@ -481,6 +520,15 @@ protected:
 
     if (kind(function) == "identifier")
       return callFunction(node, text(function), args);
+    // `(dynamic)(x * y)` parses as a call of `(dynamic)`; it is a cast.
+    if (kind(function) == "parenthesized_expression" && args.size() == 1) {
+      TSNode type = unwrapParens(function);
+      if (kind(type) == "identifier" && text(type) == "dynamic") {
+        Value value = requiredExpr(args[0]);
+        coerce(value, anyType());
+        return value;
+      }
+    }
     if (kind(function) != "member_access_expression")
       unsupported(node);
 

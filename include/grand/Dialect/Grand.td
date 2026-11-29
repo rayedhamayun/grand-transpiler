@@ -660,6 +660,14 @@ def Grand_UnionWrapOp : Grand_Op<"union_wrap", [Pure]> {
   let hasVerifier = 1;
 }
 
+def Grand_UnionWidenOp : Grand_Op<"union_widen", [Pure]> {
+  let summary = "View a union as the same union that may also hold null";
+  let arguments = (ins Grand_UnionType:$value);
+  let results = (outs Grand_UnionType:$result);
+  let assemblyFormat = "$value attr-dict `:` type($value) `->` type($result)";
+  let hasVerifier = 1;
+}
+
 def Grand_UnionIsOp : Grand_Op<"union_is", [Pure]> {
   let summary = "True if the union holds a value of type `alternative`";
   let arguments = (ins Grand_UnionType:$value, TypeAttr:$alternative);

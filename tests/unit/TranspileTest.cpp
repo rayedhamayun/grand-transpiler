@@ -766,7 +766,8 @@ TEST(Features, MixedTypesBecomeATaggedClass) {
   ASSERT_FALSE(diagnostics.hasErrors());
   EXPECT_CONTAINS(output, "class IntOrString {");
   EXPECT_CONTAINS(output, "IntOrString v = IntOrString.ofInt(1);");
-  EXPECT_CONTAINS(output, "v.isInt() ? String.valueOf(v.asInt()) : v.asString()");
+  // Right after `v = "one"`, v is a string.
+  EXPECT_CONTAINS(output, "System.out.println(v.asString());");
 
   std::vector<std::string> steps;
   for (const PlanStep &step : trace.steps)
@@ -843,8 +844,8 @@ TEST(Features, NullableValuesBecomeNullableClasses) {
   EXPECT_CONTAINS(r.output, "public static NullableInt best = null;");
   EXPECT_CONTAINS(r.output, "if (best == null) {");
   EXPECT_CONTAINS(r.output, "best = NullableInt.ofInt(4);");
-  // TypeScript counts null as 0 in arithmetic.
-  EXPECT_CONTAINS(r.output, "best == null ? 0 + 1 : best.asInt() + 1");
+  // After `if (best === null) { best = 4; }`, best is not null.
+  EXPECT_CONTAINS(r.output, "System.out.println(best.asInt() + 1);");
   EXPECT_CONTAINS(r.output, "Nothing never = null;");
   EXPECT_CONTAINS(r.output, "class Nothing {");
   EXPECT_LACKS(r.output, "private int tag;");
@@ -853,11 +854,13 @@ TEST(Features, NullableValuesBecomeNullableClasses) {
 TEST(Features, NullKeepsTheSourceLanguageMeaning) {
   // C# prints null as nothing, and null + 1 is null.
   Result r = translate("csharp", "java", R"(class P {
+    static string show(dynamic x) { return "[" + x + "]"; }
+    static dynamic plusOne(dynamic x) { return x + 1; }
     static void run() {
-      dynamic x = null;
-      Console.WriteLine("[" + x + "]");
-      x = 2;
-      Console.WriteLine(x + 1);
+      Console.WriteLine(show(null));
+      Console.WriteLine(show(2));
+      Console.WriteLine(plusOne(2));
+      Console.WriteLine(plusOne(null) == null ? "null" : "value");
     } })");
   ASSERT_FALSE(r.diagnostics.hasErrors());
   EXPECT_CONTAINS(r.output, "\"[\" + (x == null ? \"\" : String.valueOf(x.asInt())) + \"]\"");
@@ -928,11 +931,10 @@ TEST(Features, CallsOnUnrelatedClassesBranchOnTheClass) {
   Result r = translate("typescript", "java", R"(
     class Robot { power: number = 3; name(): string { return "robot"; } }
     class Parrot { power: number = 1; name(): string { return "parrot"; } }
+    function describe(thing: any): string { return thing.name() + thing.power; }
     export function run(): void {
-      let thing: any = new Robot();
-      console.log(thing.name() + thing.power);
-      thing = new Parrot();
-      console.log(thing.name());
+      console.log(describe(new Robot()));
+      console.log(describe(new Parrot()));
     })");
   ASSERT_FALSE(r.diagnostics.hasErrors());
   EXPECT_CONTAINS(r.output, "class ParrotOrRobot {");
@@ -957,13 +959,13 @@ TEST(Features, TypeTestsOnDynamicValues) {
 
   // Where the type is inferred, the test becomes a constant or a tag check.
   Result java = translate("typescript", "java", R"(
+    function kind(v: any): string { return typeof v === "string" ? "text" : "number"; }
     export function run(): void {
-      let v: any = 1;
-      console.log(typeof v === "string" ? "text" : "number");
-      v = "s";
+      console.log(kind(1));
+      console.log(kind("s"));
     })");
   ASSERT_FALSE(java.diagnostics.hasErrors());
-  EXPECT_CONTAINS(java.output, "!v.isInt() ? \"text\" : \"number\"");
+  EXPECT_CONTAINS(java.output, "return v.isString() ? \"text\" : \"number\";");
 }
 
 TEST(Features, TypeTestsNarrowTheValue) {
@@ -995,7 +997,7 @@ TEST(Features, TypeTestsNarrowTheValue) {
     }
     export function run(): void { console.log(f(1)); })");
   ASSERT_FALSE(reassigned.diagnostics.hasErrors());
-  EXPECT_CONTAINS(reassigned.output, "v.isInt() ? String.valueOf(v.asInt()) : v.asString()");
+  EXPECT_CONTAINS(reassigned.output, "return \"\" + v.asString();");
 }
 
 TEST(Features, UseSiteInferenceFollowsStores) {
@@ -1037,11 +1039,10 @@ TEST(Features, NegatedTestsAndEarlyReturnsNarrow) {
 
 TEST(Features, CompoundAssignmentOnAUnion) {
   Result r = translate("typescript", "java", R"(
+    function bump(x: any): any { x += 1; return x; }
     export function run(): void {
-      let x: any = 1;
-      x = "a";
-      x += 1;
-      console.log(x);
+      console.log(bump(1));
+      console.log(bump("a"));
     })");
   ASSERT_FALSE(r.diagnostics.hasErrors());
   EXPECT_CONTAINS(r.output, "x = x.isInt() ? IntOrString.ofInt(x.asInt() + 1) : "
@@ -1103,6 +1104,243 @@ TEST(Features, CSharpDynamicEqualityAndTernaries) {
     static void run() { int i = 1; dynamic v = i == 0 ? (dynamic)"a" : (dynamic)(i * 10);
       Console.WriteLine(v); } })cs");
   ASSERT_FALSE(back.diagnostics.hasErrors());
+}
+
+TEST(Features, JavaObjectIsDynamic) {
+  Result r = translate("java", "typescript", R"(public class P {
+    static Object setting = 10;
+    static String effective() {
+      if (setting instanceof Integer) { return "level " + ((Integer) setting + 1); }
+      return setting.equals(false) ? "off" : "other";
+    }
+    static void run() { setting = false; System.out.println(effective()); } })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "export let setting: any = 10;");
+  EXPECT_CONTAINS(r.output, "if (typeof setting === \"number\") {");
+  EXPECT_CONTAINS(r.output, "return \"level \" + (setting + 1);");
+  EXPECT_CONTAINS(r.output, "setting === false");
+
+  Result java = translate("java", "java", R"(public class P {
+    static Object pick(int n) { return n == 0 ? "zero" : n; }
+    static void run() { System.out.println(pick(0)); } })");
+  ASSERT_FALSE(java.diagnostics.hasErrors());
+  EXPECT_CONTAINS(java.output, "public static IntOrString pick(int n) {");
+}
+
+TEST(Features, UnionsWithClasses) {
+  Result r = translate("typescript", "java", R"(
+    class Point { x: number = 1; sum(): number { return this.x; } }
+    function describe(v: any): string {
+      if (v instanceof Point) { return "p" + v.sum(); }
+      else if (typeof v === "number") { return "n" + (v * 2); }
+      else { return "s" + v; }
+    }
+    export function run(): void {
+      console.log(describe(4)); console.log(describe("a")); console.log(describe(new Point()));
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "public static String describe(IntOrStringOrPoint v) {");
+  EXPECT_CONTAINS(r.output, "if (v.isPoint()) {");
+  // The last branch has ruled out both Point and int.
+  EXPECT_CONTAINS(r.output, "return \"s\" + v.asString();");
+}
+
+TEST(Features, ClassesWithACommonBaseMergeInUnions) {
+  Result r = translate("typescript", "java", R"(
+    class Animal { describe(): string { return "animal"; } }
+    class Dog extends Animal { fetch(): string { return "f"; } }
+    class Cat extends Animal {}
+    function react(v: any): string {
+      if (v instanceof Dog) { return v.fetch(); }
+      if (v instanceof Animal) { return v.describe(); }
+      return "n" + v;
+    }
+    export function run(): void {
+      console.log(react(new Dog())); console.log(react(new Cat())); console.log(react(3));
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "IntOrAnimal v");
+  EXPECT_CONTAINS(r.output, "return ((Dog) v.asAnimal()).fetch();");
+  // Only a member of Dog needs the downcast.
+  EXPECT_CONTAINS(r.output, "return v.asAnimal().describe();");
+}
+
+TEST(Features, NarrowingAfterLoopsAndAssignments) {
+  Result r = translate("typescript", "java", R"(
+    class Step { left: number = 2; next(): any { return this.left == 0 ? "done" : new Step(); } }
+    export function run(): void {
+      let cur: any = new Step();
+      while (cur instanceof Step) { cur.left = 0; cur = cur.next(); }
+      console.log(cur);
+      let v: any = 1;
+      v = "text";
+      console.log(v);
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "while (cur.isStep()) {");
+  EXPECT_CONTAINS(r.output, "cur.asStep().left = 0;");
+  // After the loop, cur is not a Step; after the assignment, v is a string.
+  EXPECT_CONTAINS(r.output, "System.out.println(cur.asString());");
+  EXPECT_CONTAINS(r.output, "System.out.println(v.asString());");
+}
+
+TEST(Features, CombinedConditionsNarrowEachValue) {
+  Result r = translate("csharp", "java", R"(class P {
+    static string f(dynamic a, dynamic b) {
+      if (a is int && b is int) { return "sum " + (a + b); }
+      return "mixed";
+    }
+    static void run() { Console.WriteLine(f(1, 2)); Console.WriteLine(f("x", 2));
+      Console.WriteLine(f(1, "y")); } })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "if (a.isInt() && b.isInt()) {");
+  EXPECT_CONTAINS(r.output, "return \"sum \" + (a.asInt() + b.asInt());");
+}
+
+TEST(Features, UseSiteInferenceFollowsChains) {
+  Result r = translate("typescript", "java", R"(
+    class Leaf { value: number = 1; }
+    class Branch { leaf: Leaf = new Leaf(); child(): Leaf { return this.leaf; } }
+    class Root { branch: Branch = new Branch(); child(): Branch { return this.branch; } }
+    export function read(root: any): number { return root.child().child().value; }
+    export function run(): void { console.log("ok"); })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "public static int read(Root root) {");
+}
+
+TEST(Features, NullTestsNarrowUnions) {
+  Result r = translate("typescript", "java", R"(
+    function show(r: any): string {
+      return r === null ? "unknown" : "" + r;
+    }
+    function scaled(x: any): number {
+      if (x === null) { x = 10; }
+      return x * 2;
+    }
+    export function run(): void {
+      let v: any = null;
+      console.log(show(v));
+      v = 3;
+      console.log(show(v));
+      v = "s";
+      console.log(show(v) + scaled(null) + scaled(4));
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  // The else arm knows the value is not null, so it has no null case.
+  EXPECT_CONTAINS(r.output,
+                  "return r == null ? \"unknown\" : \"\" + (r.isInt() ? String.valueOf(r.asInt()) : r.asString());");
+  // After `if (x === null) { x = 10; }`, x is an int.
+  EXPECT_CONTAINS(r.output, "return x.asInt() * 2;");
+}
+
+TEST(Features, UnionsDifferingByNullShareAClass) {
+  Result r = translate("typescript", "java", R"(
+    function exec(cmd: string, arg: any): any {
+      if (cmd === "add") { return arg + 1; }
+      if (cmd === "say") { return "said " + arg; }
+      return null;
+    }
+    export function run(): void {
+      const r = exec("add", exec("say", 1));
+      console.log(r === null ? "none" : "" + r);
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "class IntOrString {");
+  EXPECT_LACKS(r.output, "IntOrString_2");
+}
+
+TEST(Features, ClassUnionsWidenToTheirSuperset) {
+  Result r = translate("typescript", "java", R"(
+    class Num { value: number; constructor(value: number) { this.value = value; } }
+    class Add {
+      left: any; right: any;
+      constructor(left: any, right: any) { this.left = left; this.right = right; }
+    }
+    class Neg { inner: any; constructor(inner: any) { this.inner = inner; } }
+    function evaluate(e: any): number {
+      if (e instanceof Num) { return e.value; }
+      if (e instanceof Add) { return evaluate(e.left) + evaluate(e.right); }
+      return -evaluate(e.inner);
+    }
+    export function run(): void {
+      console.log(evaluate(new Add(new Num(1), new Neg(new Add(new Num(2), new Num(3))))));
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  // Add.right holds a Num or a Neg: it takes the parameter's wider union, so
+  // it is passed on as it is. Add.left only ever holds a Num.
+  EXPECT_CONTAINS(r.output, "public AddOrNegOrNum right;");
+  EXPECT_CONTAINS(r.output, "evaluate(AddOrNegOrNum.ofNum(e.asAdd().left)) + evaluate(e.asAdd().right)");
+  EXPECT_LACKS(r.output, "class NegOrNum");
+}
+
+TEST(Features, DynamicLogicReturnsAValue) {
+  Result r = translate("typescript", "java", R"(
+    export function run(): void {
+      let on: any = false;
+      on = !on;
+      const both: any = on && 3 > 2;
+      const left: any = 0;
+      console.log((both ? "both" : "not") + " " + (left || 9));
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "final boolean both = on && 3 > 2;");
+  EXPECT_CONTAINS(r.output, "left != 0 ? left : 9");
+}
+
+TEST(Features, OperatorsOnUnionsAssumeASupportedType) {
+  Result r = translate("typescript", "java", R"(
+    function pick(k: number): any { return k > 0 ? 3 : "s"; }
+    export function run(): void {
+      const a = pick(1);
+      console.log(a * 2);
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "System.out.println(a.asInt() * 2);");
+  EXPECT_TRUE(r.hasMessage("a dynamic value is used as one of the types it may hold"));
+}
+
+TEST(Features, CSharpChainedTypePatterns) {
+  Result r = translate("csharp", "typescript", R"cs(class A { } class B { } class C { }
+    public class P {
+      static int f(dynamic v) { if (v is A || v is B || v is C) { return 1; } return 0; }
+      static dynamic g(int i) { return i > 0 ? (dynamic)(i * i) : "x"; }
+      public static void run() { Console.WriteLine(f(new B()) + g(2)); } })cs");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "if (v instanceof A || v instanceof B || v instanceof C)");
+  EXPECT_CONTAINS(r.output, "return i > 0 ? i * i : \"x\";");
+}
+
+TEST(Emit, CSharpInitialisersThatReadThisMoveIntoConstructors) {
+  Result r = translate("typescript", "csharp", R"(
+    class Grid {
+      width = 4;
+      cells = this.width * 2;
+      constructor(scale: number) { this.width = this.width * scale; }
+    }
+    export function run(): void { console.log(new Grid(2).cells); })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "public int width = 4;");
+  EXPECT_CONTAINS(r.output, "public int cells;");
+  EXPECT_CONTAINS(r.output, "this.cells = this.width * 2;\n        this.width = this.width * scale;");
+}
+
+TEST(Emit, ClassesNameModuleFunctionsThroughTheProgramClass) {
+  Result r = translate("typescript", "java", R"(
+    function label(n: number): string { return "#" + n; }
+    class Item { id = 3; text(): string { return label(this.id); } }
+    export function run(): void { console.log(new Item().text()); })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "return Prog.label(this.id);");
+}
+
+TEST(Emit, TypeScriptDeclaresClassesThatStaticFieldsUseFirst) {
+  Result r = translate("java", "typescript", R"(class Registry {
+      static Counter shared = new Counter();
+    }
+    class Counter { int n = 0; }
+    public class P { public static void run() { System.out.println(Registry.shared.n); } })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_LT(r.output.find("class Counter"), r.output.find("class Registry"));
 }
 
 } // namespace

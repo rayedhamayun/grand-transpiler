@@ -1,0 +1,194 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Poly p = new Poly().add(3, 2).add(-1, 1).add(5, 0);
+        Poly q = new Poly().add(1, 1).add(-2, 0);
+        Console.WriteLine("p = " + p.text() + ", q = " + q.text());
+        Console.WriteLine("p + q = " + p.plus(q).text());
+        Console.WriteLine("p * q = " + p.times(q).text() + " (degree " + p.times(q).degree() + ")");
+        Console.WriteLine("p' = " + p.derivative().text() + ", p'' = " + p.derivative().derivative().text() + ", p''' = " + p.derivative().derivative().derivative().text());
+        string values = "";
+        for (int x = -2; x <= 2; x++)
+        {
+            values = values + p.at(x) + " ";
+        }
+        Console.WriteLine("p(-2..2) = " + values);
+        Poly cancel = new Poly().add(1, 3).add(2, 1).plus(new Poly().add(-1, 3).add(-2, 1).add(7, 0));
+        Console.WriteLine("cancel = " + cancel.text() + " (degree " + cancel.degree() + ")");
+        Poly square = q.times(q).times(q);
+        Console.WriteLine("q^3 = " + square.text() + " at 3 = " + square.at(3));
+    }
+}
+
+public class Term
+{
+    public int coef;
+    public int exp;
+    public Term next;
+
+    public Term(int coef, int exp, Term next)
+    {
+        this.coef = coef;
+        this.exp = exp;
+        this.next = next;
+    }
+}
+
+public class Poly
+{
+    public Term head = null;
+
+    public Poly add(int coef, int exp)
+    {
+        if (coef == 0)
+        {
+            return this;
+        }
+        if (this.head == null || this.head.exp < exp)
+        {
+            this.head = new Term(coef, exp, this.head);
+            return this;
+        }
+        Term at = this.head;
+        while (at.next != null && at.next.exp >= exp)
+        {
+            at = at.next;
+        }
+        if (at.exp == exp)
+        {
+            at.coef += coef;
+            this.dropZeros();
+            return this;
+        }
+        at.next = new Term(coef, exp, at.next);
+        return this;
+    }
+
+    public void dropZeros()
+    {
+        while (this.head != null && this.head.coef == 0)
+        {
+            this.head = this.head.next;
+        }
+        Term at = this.head;
+        while (at != null && at.next != null)
+        {
+            if (at.next.coef == 0)
+            {
+                at.next = at.next.next;
+            }
+            else
+            {
+                at = at.next;
+            }
+        }
+    }
+
+    public Poly plus(Poly o)
+    {
+        Poly @out = new Poly();
+        Term t = this.head;
+        while (t != null)
+        {
+            @out.add(t.coef, t.exp);
+            t = t.next;
+        }
+        t = o.head;
+        while (t != null)
+        {
+            @out.add(t.coef, t.exp);
+            t = t.next;
+        }
+        return @out;
+    }
+
+    public Poly times(Poly o)
+    {
+        Poly @out = new Poly();
+        Term a = this.head;
+        while (a != null)
+        {
+            Term b = o.head;
+            while (b != null)
+            {
+                @out.add(a.coef * b.coef, a.exp + b.exp);
+                b = b.next;
+            }
+            a = a.next;
+        }
+        return @out;
+    }
+
+    public Poly derivative()
+    {
+        Poly @out = new Poly();
+        Term t = this.head;
+        while (t != null)
+        {
+            if (t.exp > 0)
+            {
+                @out.add(t.coef * t.exp, t.exp - 1);
+            }
+            t = t.next;
+        }
+        return @out;
+    }
+
+    public int at(int x)
+    {
+        int sum = 0;
+        Term t = this.head;
+        while (t != null)
+        {
+            int power = 1;
+            for (int i = 0; i < t.exp; i++)
+            {
+                power *= x;
+            }
+            sum += t.coef * power;
+            t = t.next;
+        }
+        return sum;
+    }
+
+    public int degree()
+    {
+        return this.head == null ? -1 : this.head.exp;
+    }
+
+    public string text()
+    {
+        if (this.head == null)
+        {
+            return "0";
+        }
+        string @out = "";
+        Term t = this.head;
+        while (t != null)
+        {
+            int c = t.coef;
+            int size = c < 0 ? -c : c;
+            if (@out == "")
+            {
+                @out = c < 0 ? "-" : "";
+            }
+            else
+            {
+                @out = @out + (c < 0 ? " - " : " + ");
+            }
+            if (size != 1 || t.exp == 0)
+            {
+                @out = @out + size;
+            }
+            if (t.exp > 0)
+            {
+                @out = @out + "x" + (t.exp > 1 ? "^" + t.exp : "");
+            }
+            t = t.next;
+        }
+        return @out;
+    }
+}

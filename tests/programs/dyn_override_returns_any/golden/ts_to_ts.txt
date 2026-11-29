@@ -1,0 +1,38 @@
+export class Shape {
+    label(): any {
+        return 0;
+    }
+}
+
+export class Square extends Shape {
+    side: number = 0;
+
+    constructor(side: number) {
+        super();
+        this.side = side;
+    }
+
+    override label(): any {
+        return "square " + this.side;
+    }
+}
+
+export class Dot extends Shape {
+    override label(): any {
+        return 99;
+    }
+}
+
+export function show(s: Shape): string {
+    const l: any = s.label();
+    if (typeof l === "number") {
+        return "#" + (l + 1);
+    }
+    return "name " + l;
+}
+
+export function run(): void {
+    console.log(show(new Shape()));
+    console.log(show(new Square(4)));
+    console.log(show(new Dot()));
+}

@@ -1,0 +1,179 @@
+public class Prog {
+    public static Instr link(Instr a, Instr b) {
+        a.next = b;
+        return b;
+    }
+
+    public static Instr program1() {
+        final Instr start = new Instr("push", IntOrString.ofString("sum="));
+        Instr at = link(start, new Instr("push", IntOrString.ofInt(2)));
+        at = link(at, new Instr("push", IntOrString.ofInt(3)));
+        at = link(at, new Instr("add", null));
+        at = link(at, new Instr("add", null));
+        link(at, new Instr("print", null));
+        return start;
+    }
+
+    public static Instr countdown(int from) {
+        final Instr start = new Instr("push", IntOrString.ofInt(from));
+        final Instr loop = link(start, new Instr("dup", null));
+        Instr at = link(loop, new Instr("print", null));
+        at = link(at, new Instr("push", IntOrString.ofInt(-1)));
+        at = link(at, new Instr("add", null));
+        at = link(at, new Instr("dup", null));
+        final Instr test = link(at, new Instr("jz", null));
+        final Instr back = link(test, new Instr("jmp", null));
+        final Instr end = link(back, new Instr("push", IntOrString.ofString("done")));
+        link(end, new Instr("print", null));
+        test.target = end;
+        back.target = loop;
+        return start;
+    }
+
+    public static Instr program3() {
+        final Instr start = new Instr("push", IntOrString.ofString("ab"));
+        Instr at = link(start, new Instr("dup", null));
+        at = link(at, new Instr("add", null));
+        at = link(at, new Instr("push", IntOrString.ofInt(6)));
+        at = link(at, new Instr("push", IntOrString.ofInt(7)));
+        at = link(at, new Instr("mul", null));
+        at = link(at, new Instr("swap", null));
+        at = link(at, new Instr("print", null));
+        link(at, new Instr("print", null));
+        return start;
+    }
+
+    public static void run() {
+        final Machine m = new Machine();
+        System.out.println(m.run(program1()) + "| " + m.steps + " " + m.depth());
+        final Machine c = new Machine();
+        System.out.println(c.run(countdown(3)) + "| " + c.steps + " " + c.depth());
+        final Machine p = new Machine();
+        System.out.println(p.run(program3()) + "| " + p.steps + " " + p.depth());
+    }
+}
+
+class Instr {
+    public String op;
+    public IntOrString arg;
+    public Instr next = null;
+    public Instr target = null;
+
+    public Instr(String op, IntOrString arg) {
+        this.op = op;
+        this.arg = arg;
+    }
+}
+
+class Frame {
+    public IntOrString value;
+    public Frame below;
+
+    public Frame(IntOrString value, Frame below) {
+        this.value = value;
+        this.below = below;
+    }
+}
+
+class Machine {
+    public Frame stack = null;
+    public String output = "";
+    public int steps = 0;
+
+    public void push(IntOrString v) {
+        this.stack = new Frame(v, this.stack);
+    }
+
+    public IntOrString pop() {
+        final Frame top = this.stack;
+        this.stack = top.below;
+        return top.value;
+    }
+
+    public int depth() {
+        int n = 0;
+        Frame f = this.stack;
+        while (f != null) {
+            n++;
+            f = f.below;
+        }
+        return n;
+    }
+
+    public String run(Instr start) {
+        Instr pc = start;
+        while (pc != null && this.steps < 200) {
+            this.steps++;
+            final String op = pc.op;
+            Instr next = pc.next;
+            if (op.equals("push")) {
+                this.push(pc.arg);
+            } else if (op.equals("add")) {
+                final IntOrString b = this.pop();
+                final IntOrString a = this.pop();
+                this.push(a == null ? b == null ? IntOrString.ofInt(0 + 0) : b.isInt() ? IntOrString.ofInt(b.asInt()) : IntOrString.ofString("null" + b.asString()) : a.isInt() ? b == null ? IntOrString.ofInt(a.asInt()) : b.isInt() ? IntOrString.ofInt(a.asInt() + b.asInt()) : IntOrString.ofString(a.asInt() + b.asString()) : b == null ? IntOrString.ofString(a.asString() + "null") : b.isInt() ? IntOrString.ofString(a.asString() + b.asInt()) : IntOrString.ofString(a.asString() + b.asString()));
+            } else if (op.equals("mul")) {
+                final IntOrString b = this.pop();
+                final IntOrString a = this.pop();
+                this.push(IntOrString.ofInt(a == null ? b == null ? 0 * 0 : 0 * b.asInt() : b == null ? a.asInt() * 0 : a.asInt() * b.asInt()));
+            } else if (op.equals("dup")) {
+                final IntOrString a = this.pop();
+                this.push(a);
+                this.push(a);
+            } else if (op.equals("swap")) {
+                final IntOrString b = this.pop();
+                final IntOrString a = this.pop();
+                this.push(b);
+                this.push(a);
+            } else if (op.equals("print")) {
+                final IntOrString temp = this.pop();
+                this.output = this.output + (temp == null ? "null" : temp.isInt() ? String.valueOf(temp.asInt()) : temp.asString()) + " ";
+            } else if (op.equals("jz")) {
+                final IntOrString temp = this.pop();
+                if (!(temp == null) && (temp.isInt() && temp.asInt() == 0)) {
+                    next = pc.target;
+                }
+            } else if (op.equals("jmp")) {
+                next = pc.target;
+            }
+            pc = next;
+        }
+        return this.output;
+    }
+}
+
+class IntOrString {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+
+    public static IntOrString ofInt(int value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrString ofString(String value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+}

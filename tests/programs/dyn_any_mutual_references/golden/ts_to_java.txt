@@ -1,0 +1,29 @@
+public class Prog {
+    public static void run() {
+        final Partner a = new Partner("ann");
+        final Partner b = new Partner("bob");
+        System.out.println(a.describe());
+        a.pair(b);
+        System.out.println(a.describe());
+        System.out.println(b.describe());
+        System.out.println(a.other.other.other.name);
+    }
+}
+
+class Partner {
+    public String name;
+    public Partner other = null;
+
+    public Partner(String name) {
+        this.name = name;
+    }
+
+    public void pair(Partner p) {
+        this.other = p;
+        p.other = this;
+    }
+
+    public String describe() {
+        return this.name + " & " + (this.other == null ? "nobody" : this.other.name);
+    }
+}

@@ -24,11 +24,21 @@ class Parrot {
 
 public class Prog {
     public static void run() {
-        Robot robot = new Robot();
-        System.out.println(robot.name() + " " + robot.power);
-        robot.greet("ann");
-        Parrot parrot = new Parrot();
-        System.out.println(parrot.name() + " " + parrot.power);
-        parrot.greet("bob");
+        Object thing = new Robot();
+        System.out.println((thing instanceof Robot ? ((Robot) thing).name() : ((Parrot) thing).name())
+                + " " + (thing instanceof Robot ? ((Robot) thing).power : ((Parrot) thing).power));
+        if (thing instanceof Robot) {
+            ((Robot) thing).greet("ann");
+        } else {
+            ((Parrot) thing).greet("ann");
+        }
+        thing = new Parrot();
+        System.out.println((thing instanceof Robot ? ((Robot) thing).name() : ((Parrot) thing).name())
+                + " " + (thing instanceof Robot ? ((Robot) thing).power : ((Parrot) thing).power));
+        if (thing instanceof Robot) {
+            ((Robot) thing).greet("bob");
+        } else {
+            ((Parrot) thing).greet("bob");
+        }
     }
 }

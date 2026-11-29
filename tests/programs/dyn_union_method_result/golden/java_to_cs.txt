@@ -13,15 +13,15 @@ public class Prog
 
 public class Parser
 {
-    public string parse(string text)
+    public dynamic parse(string text)
     {
         if (text == "one")
         {
-            return "1";
+            return 1;
         }
         if (text == "two")
         {
-            return "2";
+            return 2;
         }
         return text;
     }

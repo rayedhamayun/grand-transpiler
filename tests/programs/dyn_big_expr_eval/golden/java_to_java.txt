@@ -1,0 +1,206 @@
+public class Prog {
+    public static IntOrString lookup(Binding env, String name) {
+        for (Binding b = env; b != null; b = b.next) {
+            if (b.name.equals(name)) {
+                return b.value;
+            }
+        }
+        return IntOrString.ofInt(0);
+    }
+
+    public static IntOrString evaluate(Expr e, Binding env) {
+        if (e instanceof Num) {
+            return IntOrString.ofInt(((Num) e).value);
+        }
+        if (e instanceof Str) {
+            return IntOrString.ofString(((Str) e).text);
+        }
+        if (e instanceof Add) {
+            IntOrString l = evaluate(((Add) e).left, env);
+            IntOrString r = evaluate(((Add) e).right, env);
+            if (l.isInt() && r.isInt()) {
+                return IntOrString.ofInt(l.asInt() + r.asInt());
+            }
+            return IntOrString.ofString("" + (l.isInt() ? String.valueOf(l.asInt()) : l.asString()) + (r.isInt() ? String.valueOf(r.asInt()) : r.asString()));
+        }
+        if (e instanceof Mul) {
+            return IntOrString.ofInt(evaluate(((Mul) e).left, env).asInt() * evaluate(((Mul) e).right, env).asInt());
+        }
+        if (e instanceof Neg) {
+            return IntOrString.ofInt(-evaluate(((Neg) e).inner, env).asInt());
+        }
+        if (e instanceof Ref) {
+            return lookup(env, ((Ref) e).name);
+        }
+        Let let = (Let) e;
+        return evaluate(let.body, new Binding(let.name, evaluate(let.value, env), env));
+    }
+
+    public static String show(Expr e) {
+        if (e instanceof Num) {
+            return "" + ((Num) e).value;
+        }
+        if (e instanceof Str) {
+            return "'" + ((Str) e).text + "'";
+        }
+        if (e instanceof Add) {
+            return "(" + show(((Add) e).left) + " + " + show(((Add) e).right) + ")";
+        }
+        if (e instanceof Mul) {
+            return show(((Mul) e).left) + " * " + show(((Mul) e).right);
+        }
+        if (e instanceof Neg) {
+            return "-" + show(((Neg) e).inner);
+        }
+        if (e instanceof Ref) {
+            return ((Ref) e).name;
+        }
+        Let let = (Let) e;
+        return "let " + let.name + " = " + show(let.value) + " in " + show(let.body);
+    }
+
+    public static int size(Expr e) {
+        if (e instanceof Add) {
+            return 1 + size(((Add) e).left) + size(((Add) e).right);
+        }
+        if (e instanceof Mul) {
+            return 1 + size(((Mul) e).left) + size(((Mul) e).right);
+        }
+        if (e instanceof Neg) {
+            return 1 + size(((Neg) e).inner);
+        }
+        if (e instanceof Let) {
+            return 1 + size(((Let) e).value) + size(((Let) e).body);
+        }
+        return 1;
+    }
+
+    public static void report(Expr e) {
+        final IntOrString temp = evaluate(e, null);
+        System.out.println(show(e) + " => " + (temp.isInt() ? String.valueOf(temp.asInt()) : temp.asString()) + " [" + size(e) + " nodes]");
+    }
+
+    public static void run() {
+        report(new Let("x", new Num(6), new Add(new Mul(new Ref("x"), new Num(7)), new Neg(new Ref("x")))));
+        report(new Add(new Str("n="), new Let("y", new Num(2), new Mul(new Ref("y"), new Ref("y")))));
+        report(new Add(new Add(new Num(1), new Num(2)), new Str("!")));
+        report(new Let("a", new Str("hi"), new Add(new Ref("a"), new Ref("a"))));
+        report(new Let("x", new Num(1), new Let("x", new Add(new Ref("x"), new Num(10)), new Mul(new Ref("x"), new Ref("x")))));
+        report(new Add(new Ref("unbound"), new Num(5)));
+    }
+}
+
+abstract class Expr {
+}
+
+class Num extends Expr {
+    public int value;
+
+    public Num(int value) {
+        this.value = value;
+    }
+}
+
+class Str extends Expr {
+    public String text;
+
+    public Str(String text) {
+        this.text = text;
+    }
+}
+
+class Add extends Expr {
+    public Expr left;
+    public Expr right;
+
+    public Add(Expr left, Expr right) {
+        this.left = left;
+        this.right = right;
+    }
+}
+
+class Mul extends Expr {
+    public Expr left;
+    public Expr right;
+
+    public Mul(Expr left, Expr right) {
+        this.left = left;
+        this.right = right;
+    }
+}
+
+class Neg extends Expr {
+    public Expr inner;
+
+    public Neg(Expr inner) {
+        this.inner = inner;
+    }
+}
+
+class Ref extends Expr {
+    public String name;
+
+    public Ref(String name) {
+        this.name = name;
+    }
+}
+
+class Let extends Expr {
+    public String name;
+    public Expr value;
+    public Expr body;
+
+    public Let(String name, Expr value, Expr body) {
+        this.name = name;
+        this.value = value;
+        this.body = body;
+    }
+}
+
+class Binding {
+    public String name;
+    public IntOrString value;
+    public Binding next;
+
+    public Binding(String name, IntOrString value, Binding next) {
+        this.name = name;
+        this.value = value;
+        this.next = next;
+    }
+}
+
+class IntOrString {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+
+    public static IntOrString ofInt(int value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrString ofString(String value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+}

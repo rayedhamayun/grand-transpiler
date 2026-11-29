@@ -1,0 +1,28 @@
+public class Prog {
+    public static void run() {
+        System.out.println(new Grid(1).describe());
+        System.out.println(new Grid(3).describe());
+        Grid g = new Grid(2);
+        g.cells = g.width * g.height;
+        System.out.println(g.describe());
+    }
+}
+
+class Grid {
+    public int width = 4;
+    public int height = 3;
+    public int cells;
+    public String label;
+    public int visits = 0;
+
+    public Grid(int scale) {
+        this.cells = this.width * this.height;
+        this.label = "grid " + this.width + "x" + this.height;
+        this.width = this.width * scale;
+        this.visits = this.cells;
+    }
+
+    public String describe() {
+        return this.label + " now " + this.width + "x" + this.height + ", cells " + this.cells + ", visits " + this.visits;
+    }
+}

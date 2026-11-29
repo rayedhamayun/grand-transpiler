@@ -1,32 +1,33 @@
-export let hasBest = false;
-export let best = 0;
+export let best: any = null;
 
 export function consider(value: number): void {
-    if (!hasBest || value > best) {
+    if (best === null || value > best) {
         best = value;
-        hasBest = true;
     }
 }
 
-export function describe(found: boolean, value: number): string {
-    if (!found) {
+export function describe(found: any): string {
+    if (found === null) {
         return "nothing";
     }
-    return "found " + value;
+    return "found " + found;
 }
 
 export function run(): void {
-    console.log(describe(hasBest, best));
+    console.log(describe(best));
     consider(3);
     consider(9);
     consider(4);
-    console.log(describe(hasBest, best));
+    console.log(describe(best));
     console.log(best + 1);
-    let note = "";
-    if (note === "") {
+    let note: any = null;
+    if (note === null) {
         console.log("no note yet");
     }
     note = "ready";
     console.log(note + "!");
-    console.log("still empty");
+    const empty: any = null;
+    if (empty === null) {
+        console.log("still empty");
+    }
 }

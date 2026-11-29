@@ -1,0 +1,38 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Acc a = new Acc(0);
+        a.add(5).add(7);
+        Acc b = new Acc("");
+        b.add("x").add(3).add("y");
+        Console.WriteLine(a.total);
+        Console.WriteLine(b.total);
+        Console.WriteLine(new Acc(a.total).add(b.total).total);
+    }
+}
+
+public class Acc
+{
+    public dynamic total;
+
+    public Acc(dynamic start)
+    {
+        this.total = start;
+    }
+
+    public Acc add(dynamic x)
+    {
+        if (this.total is int && x is int)
+        {
+            this.total = this.total + x;
+        }
+        else
+        {
+            this.total = "" + this.total + x;
+        }
+        return this;
+    }
+}

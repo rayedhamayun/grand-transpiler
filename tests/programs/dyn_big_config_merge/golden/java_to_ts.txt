@@ -1,0 +1,123 @@
+export class Setting {
+    key: string = "";
+    value: any = null;
+    next: Setting | null = null;
+
+    constructor(key: string, value: any) {
+        this.key = key;
+        this.value = value;
+    }
+}
+
+export class Section {
+    first: Setting | null = null;
+    count: number = 0;
+
+    find(key: string): Setting {
+        for (let s = this.first; s !== null; s = s.next) {
+            if (s.key === key) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    put(key: string, value: any): Section {
+        const found = this.find(key);
+        if (found !== null) {
+            found.value = value;
+            return this;
+        }
+        const setting = new Setting(key, value);
+        if (this.first === null) {
+            this.first = setting;
+        } else {
+            let last = this.first;
+            while (last.next !== null) {
+                last = last.next;
+            }
+            last.next = setting;
+        }
+        this.count++;
+        return this;
+    }
+}
+
+export class Path {
+    key: string = "";
+    next: Path | null = null;
+
+    constructor(key: string, next: Path) {
+        this.key = key;
+        this.next = next;
+    }
+}
+
+export function lookup(v: any, path: Path): any {
+    if (path === null) {
+        return v;
+    }
+    if (!(v instanceof Section)) {
+        return null;
+    }
+    const found = (v as Section).find(path.key);
+    if (found === null) {
+        return null;
+    }
+    return lookup(found.value, path.next);
+}
+
+export function getOr(v: any, path: Path, fallback: any): any {
+    const found: any = lookup(v, path);
+    return found === null ? fallback : found;
+}
+
+export function merge(base: Section, over: Section): Section {
+    const result = new Section();
+    for (let s = base.first; s !== null; s = s.next) {
+        result.put(s.key, s.value);
+    }
+    for (let o = over.first; o !== null; o = o.next) {
+        const existing = result.find(o.key);
+        if (existing !== null && existing.value instanceof Section && o.value instanceof Section) {
+            existing.value = merge((existing.value as Section), (o.value as Section));
+        } else {
+            result.put(o.key, o.value);
+        }
+    }
+    return result;
+}
+
+export function dump(section: Section, indent: string): number {
+    let lines = 0;
+    for (let s = section.first; s !== null; s = s.next) {
+        if (s.value instanceof Section) {
+            console.log(indent + s.key + ":");
+            lines += 1 + dump((s.value as Section), indent + "  ");
+        } else {
+            console.log(indent + s.key + " = " + s.value);
+            lines++;
+        }
+    }
+    return lines;
+}
+
+export function show(v: any): string {
+    return v instanceof Section ? "[section]" : "" + v;
+}
+
+export function path2(a: string, b: string): Path {
+    return new Path(a, new Path(b, null));
+}
+
+export function run(): void {
+    const base = new Section().put("name", "app").put("server", new Section().put("host", "localhost").put("port", 80)).put("debug", 0);
+    const over = new Section().put("server", new Section().put("port", 8080).put("tls", "on")).put("debug", 1).put("extra", new Section().put("mode", "fast"));
+    const merged = merge(base, over);
+    console.log(dump(merged, "") + " lines");
+    console.log(getOr(merged, path2("server", "port"), -1) + 1);
+    console.log(show(getOr(merged, path2("server", "missing"), "n/a")));
+    console.log(getOr(merged, new Path("debug", null), 0) + 10);
+    console.log(show(getOr(merged, path2("name", "x"), "not a section")));
+    console.log(show(getOr(base, path2("server", "port"), -1)) + " " + merged.count + " " + base.count);
+}

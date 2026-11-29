@@ -1,0 +1,35 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        dynamic station = new Station();
+        dynamic counter = new Counter();
+        ((Counter)counter).tick();
+        Console.WriteLine(((Station)station).attach((Counter)counter));
+        Console.WriteLine(((Station)station).attached.count);
+    }
+}
+
+public class Counter
+{
+    public int count = 0;
+
+    public int tick()
+    {
+        this.count = this.count + 1;
+        return this.count;
+    }
+}
+
+public class Station
+{
+    public Counter attached = new Counter();
+
+    public int attach(Counter c)
+    {
+        this.attached = c;
+        return c.tick();
+    }
+}

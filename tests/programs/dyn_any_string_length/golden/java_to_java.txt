@@ -1,0 +1,17 @@
+public class Prog {
+    public static int size(String v) {
+        return v.length();
+    }
+
+    public static String longer(String a, String b) {
+        return a.length() >= b.length() ? a : b;
+    }
+
+    public static void run() {
+        String word = "transpiler";
+        System.out.println(size(word));
+        System.out.println(size("") + size("ab"));
+        System.out.println(longer("short", "longest"));
+        System.out.println(size(longer(word, "x")) * 2);
+    }
+}

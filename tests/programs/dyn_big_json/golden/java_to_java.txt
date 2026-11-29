@@ -1,0 +1,255 @@
+public class Prog {
+    public static String serialize(IntOrStringOrJListOrJObject v) {
+        if (v == null) {
+            return "null";
+        }
+        if (v.isInt()) {
+            return "" + v.asInt();
+        }
+        if (v.isString()) {
+            return "\"" + v.asString() + "\"";
+        }
+        if (v.isJList()) {
+            String out_2 = "[";
+            for (Cell c = v.asJList().head; c != null; c = c.next) {
+                out_2 = out_2 + serialize(c.value.isInt() ? IntOrStringOrJListOrJObject.ofInt(c.value.asInt()) : IntOrStringOrJListOrJObject.ofString(c.value.asString())) + (c.next != null ? "," : "");
+            }
+            return out_2 + "]";
+        }
+        String out = "{";
+        for (JPair p = v.asJObject().first; p != null; p = p.next) {
+            out = out + "\"" + p.key + "\":" + serialize(p.value) + (p.next != null ? "," : "");
+        }
+        return out + "}";
+    }
+
+    public static int sumNumbers(IntOrStringOrJListOrJObject v) {
+        if (!(v == null) && v.isInt()) {
+            return v.asInt();
+        }
+        int total = 0;
+        if (!(v == null) && (!v.isString() && (v.isJList() && v.asJList() != null))) {
+            for (Cell c = v.asJList().head; c != null; c = c.next) {
+                total += sumNumbers(c.value.isInt() ? IntOrStringOrJListOrJObject.ofInt(c.value.asInt()) : IntOrStringOrJListOrJObject.ofString(c.value.asString()));
+            }
+        } else if (!(v == null) && (!v.isString() && v.asJObject() != null)) {
+            for (JPair p = v.asJObject().first; p != null; p = p.next) {
+                total += sumNumbers(p.value);
+            }
+        }
+        return total;
+    }
+
+    public static int depth(IntOrStringOrJListOrJObject v) {
+        int best = 0;
+        if (!(v == null) && (!v.isInt() && (!v.isString() && (v.isJList() && v.asJList() != null)))) {
+            for (Cell c = v.asJList().head; c != null; c = c.next) {
+                int d = depth(c.value.isInt() ? IntOrStringOrJListOrJObject.ofInt(c.value.asInt()) : IntOrStringOrJListOrJObject.ofString(c.value.asString()));
+                if (d > best) {
+                    best = d;
+                }
+            }
+            return best + 1;
+        }
+        if (!(v == null) && (!v.isInt() && (!v.isString() && v.asJObject() != null))) {
+            for (JPair p = v.asJObject().first; p != null; p = p.next) {
+                int d = depth(p.value);
+                if (d > best) {
+                    best = d;
+                }
+            }
+            return best + 1;
+        }
+        return 0;
+    }
+
+    public static void run() {
+        JList scores = new JList().push(IntOrString.ofInt(90)).push(IntOrString.ofInt(72)).push(IntOrString.ofInt(85));
+        JObject user = new JObject().set("name", IntOrStringOrJListOrJObject.ofString("ada")).set("age", IntOrStringOrJListOrJObject.ofInt(36)).set("scores", IntOrStringOrJListOrJObject.ofJList(scores));
+        JObject doc = new JObject().set("version", IntOrStringOrJListOrJObject.ofInt(2)).set("user", IntOrStringOrJListOrJObject.ofJObject(user)).set("tags", IntOrStringOrJListOrJObject.ofJList(new JList().push(IntOrString.ofString("x")).push(IntOrString.ofString("y")))).set("extra", null);
+        System.out.println(serialize(IntOrStringOrJListOrJObject.ofJObject(doc)));
+        System.out.println(sumNumbers(IntOrStringOrJListOrJObject.ofJObject(doc)) + " " + depth(IntOrStringOrJListOrJObject.ofJObject(doc)));
+        user.set("age", IntOrStringOrJListOrJObject.ofInt(37));
+        scores.push(IntOrString.ofInt(100));
+        System.out.println(serialize(doc.get("user")));
+        System.out.println(sumNumbers(doc.get("user")) + " " + user.get("scores").asJList().length);
+        IntOrStringOrJListOrJObject missing = doc.get("nope");
+        System.out.println(missing == null ? "missing" : "found");
+        System.out.println(serialize(doc.get("tags")) + " " + doc.size + " " + user.size);
+    }
+}
+
+class JPair {
+    public String key;
+    public IntOrStringOrJListOrJObject value;
+    public JPair next;
+
+    public JPair(String key, IntOrStringOrJListOrJObject value, JPair next) {
+        this.key = key;
+        this.value = value;
+        this.next = next;
+    }
+}
+
+class JObject {
+    public JPair first = null;
+    public int size = 0;
+
+    public JObject set(String key, IntOrStringOrJListOrJObject value) {
+        for (JPair p = this.first; p != null; p = p.next) {
+            if (p.key.equals(key)) {
+                p.value = value;
+                return this;
+            }
+        }
+        this.first = new JPair(key, value, this.first);
+        this.size++;
+        return this;
+    }
+
+    public IntOrStringOrJListOrJObject get(String key) {
+        for (JPair p = this.first; p != null; p = p.next) {
+            if (p.key.equals(key)) {
+                return p.value;
+            }
+        }
+        return null;
+    }
+}
+
+class Cell {
+    public IntOrString value;
+    public Cell next = null;
+
+    public Cell(IntOrString value) {
+        this.value = value;
+    }
+}
+
+class JList {
+    public Cell head = null;
+    public Cell tail = null;
+    public int length = 0;
+
+    public JList push(IntOrString value) {
+        Cell cell = new Cell(value);
+        if (this.tail == null) {
+            this.head = cell;
+        } else {
+            this.tail.next = cell;
+        }
+        this.tail = cell;
+        this.length++;
+        return this;
+    }
+}
+
+class IntOrStringOrJListOrJObject {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+    private JList jListValue;
+    private JObject jObjectValue;
+
+    public static IntOrStringOrJListOrJObject ofInt(int value) {
+        final IntOrStringOrJListOrJObject result = new IntOrStringOrJListOrJObject();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrJListOrJObject ofString(String value) {
+        final IntOrStringOrJListOrJObject result = new IntOrStringOrJListOrJObject();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrJListOrJObject ofJList(JList value) {
+        if (value == null) {
+            return null;
+        }
+        final IntOrStringOrJListOrJObject result = new IntOrStringOrJListOrJObject();
+        result.tag = 2;
+        result.jListValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrJListOrJObject ofJObject(JObject value) {
+        if (value == null) {
+            return null;
+        }
+        final IntOrStringOrJListOrJObject result = new IntOrStringOrJListOrJObject();
+        result.tag = 3;
+        result.jObjectValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public boolean isJList() {
+        return this.tag == 2;
+    }
+
+    public boolean isJObject() {
+        return this.tag == 3;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public JList asJList() {
+        return this.jListValue;
+    }
+
+    public JObject asJObject() {
+        return this.jObjectValue;
+    }
+}
+
+class IntOrString {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+
+    public static IntOrString ofInt(int value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrString ofString(String value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+}

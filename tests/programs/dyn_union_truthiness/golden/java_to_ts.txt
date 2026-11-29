@@ -1,14 +1,13 @@
-export function present(value: number): string {
-    return value !== 0 ? "present" : "empty";
-}
-
-export function presentString(value: string): string {
+export function present(value: any): string {
+    if (typeof value === "number") {
+        return value !== 0 ? "present" : "empty";
+    }
     return value !== "" ? "present" : "empty";
 }
 
 export function run(): void {
     console.log(present(0));
     console.log(present(9));
-    console.log(presentString(""));
-    console.log(presentString("hi"));
+    console.log(present(""));
+    console.log(present("hi"));
 }

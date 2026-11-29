@@ -1,0 +1,17 @@
+export class Counter {
+    count: number = 0;
+
+    tick(): number {
+        this.count = this.count + 1;
+        return this.count;
+    }
+}
+
+export function run(): void {
+    const first: any = new Counter();
+    const second: any = first;
+    (first as Counter).tick();
+    (second as Counter).tick();
+    console.log((first as Counter).count + " " + (second as Counter).count);
+    console.log(first === second ? "same object" : "different objects");
+}

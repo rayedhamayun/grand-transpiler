@@ -1,0 +1,34 @@
+export class Point {
+    x: number = 0;
+    y: number = 0;
+
+    constructor(x: number, y: number) {
+        this.x = x;
+        this.y = y;
+    }
+
+    sum(): number {
+        return this.x + this.y;
+    }
+}
+
+export class Board {
+    total: number = 0;
+
+    add(amount: number): void {
+        this.total = this.total + amount;
+    }
+}
+
+export function run(): void {
+    const board = new Board();
+    let v: any = 4;
+    if (typeof v === "number") {
+        board.add(v);
+    }
+    v = new Point(3, 3);
+    if (v instanceof Point) {
+        board.add((v as Point).sum());
+    }
+    console.log(board.total);
+}

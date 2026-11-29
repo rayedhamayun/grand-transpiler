@@ -23,10 +23,18 @@ export class Parrot {
 }
 
 export function run(): void {
-    const robot = new Robot();
-    console.log(robot.name() + " " + robot.power);
-    robot.greet("ann");
-    const parrot = new Parrot();
-    console.log(parrot.name() + " " + parrot.power);
-    parrot.greet("bob");
+    let thing: any = new Robot();
+    console.log((thing instanceof Robot ? (thing as Robot).name() : (thing as Parrot).name()) + " " + (thing instanceof Robot ? (thing as Robot).power : (thing as Parrot).power));
+    if (thing instanceof Robot) {
+        (thing as Robot).greet("ann");
+    } else {
+        (thing as Parrot).greet("ann");
+    }
+    thing = new Parrot();
+    console.log((thing instanceof Robot ? (thing as Robot).name() : (thing as Parrot).name()) + " " + (thing instanceof Robot ? (thing as Robot).power : (thing as Parrot).power));
+    if (thing instanceof Robot) {
+        (thing as Robot).greet("bob");
+    } else {
+        (thing as Parrot).greet("bob");
+    }
 }

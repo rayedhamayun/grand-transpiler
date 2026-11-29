@@ -1,0 +1,38 @@
+using System;
+
+public class Prog
+{
+    public static Point shift(Point p, int by)
+    {
+        return new Point(p.x + by, p.y + by);
+    }
+
+    public static void run()
+    {
+        dynamic v = 3;
+        v = new Point(1, 2);
+        if (v is Point)
+        {
+            Point typed = (Point)v;
+            Console.WriteLine(shift(typed, 10).sum());
+            Console.WriteLine(shift((Point)v, 1).x);
+        }
+    }
+}
+
+public class Point
+{
+    public int x;
+    public int y;
+
+    public Point(int x, int y)
+    {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum()
+    {
+        return this.x + this.y;
+    }
+}

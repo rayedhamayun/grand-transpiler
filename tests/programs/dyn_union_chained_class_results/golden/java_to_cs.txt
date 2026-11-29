@@ -1,0 +1,64 @@
+using System;
+
+public class Prog
+{
+    public static int grown(dynamic shape)
+    {
+        if (shape is Square)
+        {
+            return ((Square)shape).scale(2).area();
+        }
+        return ((Rect)shape).scale(2).area();
+    }
+
+    public static void run()
+    {
+        dynamic s = new Square(3);
+        Console.WriteLine(grown(s));
+        s = new Rect(1, 2);
+        Console.WriteLine(grown(s));
+        Console.WriteLine(grown(new Square(1)) + grown(new Rect(2, 5)));
+    }
+}
+
+public class Square
+{
+    public int side;
+
+    public Square(int side)
+    {
+        this.side = side;
+    }
+
+    public Square scale(int k)
+    {
+        return new Square(this.side * k);
+    }
+
+    public int area()
+    {
+        return this.side * this.side;
+    }
+}
+
+public class Rect
+{
+    public int w;
+    public int h;
+
+    public Rect(int w, int h)
+    {
+        this.w = w;
+        this.h = h;
+    }
+
+    public Rect scale(int k)
+    {
+        return new Rect(this.w * k, this.h * k);
+    }
+
+    public int area()
+    {
+        return this.w * this.h;
+    }
+}

@@ -1,0 +1,31 @@
+export class Point {
+    x: number = 0;
+    y: number = 0;
+
+    constructor(x: number, y: number) {
+        this.x = x;
+        this.y = y;
+    }
+
+    sum(): number {
+        return this.x + this.y;
+    }
+}
+
+export function check(v: any): string {
+    if (typeof v === "number") {
+        return v !== 0 ? "truthy" : "falsy";
+    }
+    if (typeof v === "string") {
+        return v !== "" ? "truthy" : "falsy";
+    }
+    return v !== null ? "truthy" : "falsy";
+}
+
+export function run(): void {
+    console.log(check(new Point(0, 0)));
+    console.log(check(0));
+    console.log(check(3));
+    console.log(check(""));
+    console.log(check("a"));
+}

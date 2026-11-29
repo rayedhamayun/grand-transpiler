@@ -1,0 +1,21 @@
+public class Prog {
+    public static void run() {
+        Stats o = new Stats();
+        o.hits++;
+        o.hits++;
+        o.hits += 5;
+        o.hits--;
+        o.label += o.hits;
+        System.out.println(o.hits);
+        System.out.println(o.label);
+        Stats t = new Stats();
+        t.hits = t.hits + 10;
+        t.hits *= 3;
+        System.out.println(t.hits + o.hits);
+    }
+}
+
+class Stats {
+    public int hits = 0;
+    public String label = "s";
+}

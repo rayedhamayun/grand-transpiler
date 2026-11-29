@@ -1,0 +1,39 @@
+using System;
+
+public class Prog
+{
+    public static dynamic keep(dynamic v)
+    {
+        return v;
+    }
+
+    public static dynamic relay(dynamic v)
+    {
+        return keep(keep(v));
+    }
+
+    public static void run()
+    {
+        dynamic a = relay(new Point(2, 2));
+        dynamic b = relay(12);
+        Console.WriteLine(a is Point ? "point " + ((Point)a).sum() : "other");
+        Console.WriteLine(b is int ? "number " + (b + 1) : "other");
+    }
+}
+
+public class Point
+{
+    public int x;
+    public int y;
+
+    public Point(int x, int y)
+    {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum()
+    {
+        return this.x + this.y;
+    }
+}

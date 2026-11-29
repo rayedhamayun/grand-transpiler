@@ -18,13 +18,13 @@ public class Prog
     public static void run()
     {
         IntOrBoolOrString v = IntOrBoolOrString.ofBool(true);
-        Console.WriteLine(weight(v));
+        Console.WriteLine(weight(IntOrBoolOrString.ofBool(v.asBool())));
         v = IntOrBoolOrString.ofInt(0);
-        Console.WriteLine(weight(v));
+        Console.WriteLine(weight(IntOrBoolOrString.ofInt(v.asInt())));
         v = IntOrBoolOrString.ofString("text");
-        Console.WriteLine(weight(v));
+        Console.WriteLine(weight(IntOrBoolOrString.ofString(v.asString())));
         v = IntOrBoolOrString.ofInt(5);
-        Console.WriteLine(weight(v) + " " + (v.isInt() ? v.asInt().ToString() : v.isBool() ? v.asBool() ? "true" : "false" : v.asString()));
+        Console.WriteLine(weight(IntOrBoolOrString.ofInt(v.asInt())) + " " + v.asInt());
     }
 }
 

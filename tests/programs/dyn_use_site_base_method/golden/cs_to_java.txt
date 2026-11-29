@@ -1,0 +1,55 @@
+public class Prog {
+    public static String introduce(Animal animal) {
+        return "meet: " + animal.describe();
+    }
+
+    public static void run() {
+        System.out.println(new Cat().describe());
+    }
+}
+
+class Animal {
+    public String name;
+
+    public Animal(String name) {
+        this.name = name;
+    }
+
+    public String sound() {
+        return "...";
+    }
+
+    public String describe() {
+        return this.name + " says " + this.sound();
+    }
+}
+
+class Dog extends Animal {
+    public Dog() {
+        super("dog");
+    }
+
+    @Override
+    public String sound() {
+        return "woof";
+    }
+
+    public String fetch() {
+        return "fetched";
+    }
+}
+
+class Cat extends Animal {
+    public Cat() {
+        super("cat");
+    }
+
+    @Override
+    public String sound() {
+        return "meow";
+    }
+
+    public String purr() {
+        return "purr";
+    }
+}

@@ -63,14 +63,27 @@ protected:
   // The call moves into the constructor's header as `: base(...)`.
   std::string superInitStatement(SuperInitOp) override { return ""; }
   std::string superKeyword() const override { return "base"; }
+  std::string superArgument(Value arg) override {
+    if (isa<AnyType>(arg.getType()))
+      return "(object)" + text(arg, kPrecUnary);
+    return text(arg);
+  }
 
   Expr instanceOf(const Expr &value, const std::string &className) override {
     std::string inner = value.precedence < kPrecRelational ? "(" + value.text + ")" : value.text;
     return {inner + " is " + className, kPrecRelational};
   }
 
-  Expr dynamicInTernary(const Expr &value) override {
+  Expr dynamicToClass(const Expr &value, const std::string &className) override {
     std::string inner = value.precedence < kPrecUnary ? "(" + value.text + ")" : value.text;
+    return {"(" + className + ")" + inner, kPrecUnary};
+  }
+
+  Expr dynamicInTernary(const Expr &value) override {
+    // `(dynamic)-1` would subtract from a variable named dynamic.
+    bool sign = !value.text.empty() && (value.text[0] == '-' || value.text[0] == '+');
+    std::string inner =
+        value.precedence < kPrecUnary || sign ? "(" + value.text + ")" : value.text;
     return {"(dynamic)" + inner, kPrecUnary};
   }
 
@@ -145,6 +158,9 @@ protected:
            dispatchModifier(method) + resultTypeName(method) + " " +
            nameOf(method, method.getSymName()) + "(" + paramList(method, true) + ")";
   }
+
+  bool wrapsModuleInClass() const override { return true; }
+  bool initialisersMayUseThis() const override { return false; }
 
   void emitModule(ModuleOp module) override {
     line("using System;");

@@ -1,0 +1,216 @@
+public class Prog {
+    public static IntOrStringOrSection lookup(IntOrStringOrSection v, Path path) {
+        if (path == null) {
+            return v;
+        }
+        if (!v.isSection()) {
+            return null;
+        }
+        Setting found = v.asSection().find(path.key);
+        if (found == null) {
+            return null;
+        }
+        return lookup(found.value, path.next);
+    }
+
+    public static IntOrStringOrSection getOr(Section v, Path path, IntOrString fallback) {
+        IntOrStringOrSection found = lookup(IntOrStringOrSection.ofSection(v), path);
+        return found == null ? fallback.isInt() ? IntOrStringOrSection.ofInt(fallback.asInt()) : IntOrStringOrSection.ofString(fallback.asString()) : found.isInt() ? IntOrStringOrSection.ofInt(found.asInt()) : found.isString() ? IntOrStringOrSection.ofString(found.asString()) : IntOrStringOrSection.ofSection(found.asSection());
+    }
+
+    public static Section merge(Section base, Section over) {
+        Section result = new Section();
+        for (Setting s = base.first; s != null; s = s.next) {
+            result.put(s.key, s.value);
+        }
+        for (Setting o = over.first; o != null; o = o.next) {
+            Setting existing = result.find(o.key);
+            if (existing != null && existing.value.isSection() && o.value.isSection()) {
+                existing.value = IntOrStringOrSection.ofSection(merge(existing.value.asSection(), o.value.asSection()));
+            } else {
+                result.put(o.key, o.value);
+            }
+        }
+        return result;
+    }
+
+    public static int dump(Section section, String indent) {
+        int lines = 0;
+        for (Setting s = section.first; s != null; s = s.next) {
+            if (s.value.isSection()) {
+                System.out.println(indent + s.key + ":");
+                lines += 1 + dump(s.value.asSection(), indent + "  ");
+            } else {
+                System.out.println(indent + s.key + " = " + (s.value.isInt() ? String.valueOf(s.value.asInt()) : s.value.asString()));
+                lines++;
+            }
+        }
+        return lines;
+    }
+
+    public static String show(IntOrStringOrSection v) {
+        return v.isSection() ? "[section]" : "" + (v.isInt() ? String.valueOf(v.asInt()) : v.asString());
+    }
+
+    public static Path path2(String a, String b) {
+        return new Path(a, new Path(b, null));
+    }
+
+    public static void run() {
+        Section base = new Section().put("name", IntOrStringOrSection.ofString("app")).put("server", IntOrStringOrSection.ofSection(new Section().put("host", IntOrStringOrSection.ofString("localhost")).put("port", IntOrStringOrSection.ofInt(80)))).put("debug", IntOrStringOrSection.ofInt(0));
+        Section over = new Section().put("server", IntOrStringOrSection.ofSection(new Section().put("port", IntOrStringOrSection.ofInt(8080)).put("tls", IntOrStringOrSection.ofString("on")))).put("debug", IntOrStringOrSection.ofInt(1)).put("extra", IntOrStringOrSection.ofSection(new Section().put("mode", IntOrStringOrSection.ofString("fast"))));
+        Section merged = merge(base, over);
+        System.out.println(dump(merged, "") + " lines");
+        System.out.println(getOr(merged, path2("server", "port"), IntOrString.ofInt(-1)).asInt() + 1);
+        System.out.println(show(getOr(merged, path2("server", "missing"), IntOrString.ofString("n/a"))));
+        System.out.println(getOr(merged, new Path("debug", null), IntOrString.ofInt(0)).asInt() + 10);
+        System.out.println(show(getOr(merged, path2("name", "x"), IntOrString.ofString("not a section"))));
+        System.out.println(show(getOr(base, path2("server", "port"), IntOrString.ofInt(-1))) + " " + merged.count + " " + base.count);
+    }
+}
+
+class Setting {
+    public String key;
+    public IntOrStringOrSection value;
+    public Setting next = null;
+
+    public Setting(String key, IntOrStringOrSection value) {
+        this.key = key;
+        this.value = value;
+    }
+}
+
+class Section {
+    public Setting first = null;
+    public int count = 0;
+
+    public Setting find(String key) {
+        for (Setting s = this.first; s != null; s = s.next) {
+            if (s.key.equals(key)) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    public Section put(String key, IntOrStringOrSection value) {
+        Setting found = this.find(key);
+        if (found != null) {
+            found.value = value;
+            return this;
+        }
+        Setting setting = new Setting(key, value);
+        if (this.first == null) {
+            this.first = setting;
+        } else {
+            Setting last = this.first;
+            while (last.next != null) {
+                last = last.next;
+            }
+            last.next = setting;
+        }
+        this.count++;
+        return this;
+    }
+}
+
+class Path {
+    public String key;
+    public Path next;
+
+    public Path(String key, Path next) {
+        this.key = key;
+        this.next = next;
+    }
+}
+
+class IntOrStringOrSection {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+    private Section sectionValue;
+
+    public static IntOrStringOrSection ofInt(int value) {
+        final IntOrStringOrSection result = new IntOrStringOrSection();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrSection ofString(String value) {
+        final IntOrStringOrSection result = new IntOrStringOrSection();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrSection ofSection(Section value) {
+        if (value == null) {
+            return null;
+        }
+        final IntOrStringOrSection result = new IntOrStringOrSection();
+        result.tag = 2;
+        result.sectionValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public boolean isSection() {
+        return this.tag == 2;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Section asSection() {
+        return this.sectionValue;
+    }
+}
+
+class IntOrString {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+
+    public static IntOrString ofInt(int value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrString ofString(String value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+}

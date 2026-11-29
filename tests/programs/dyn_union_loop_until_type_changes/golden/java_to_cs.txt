@@ -1,0 +1,24 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        dynamic v = 0;
+        int steps = 0;
+        while (v is int)
+        {
+            int n = v;
+            v = n > 3 ? (dynamic)("done after " + n) : (dynamic)(n + 1);
+            steps++;
+        }
+        Console.WriteLine(v + " in " + steps);
+        dynamic w = "start";
+        while (w is string)
+        {
+            string s = w;
+            w = s.Length > 7 ? (dynamic)s.Length : (dynamic)(s + "+");
+        }
+        Console.WriteLine(w * 2);
+    }
+}

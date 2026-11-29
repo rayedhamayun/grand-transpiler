@@ -7,9 +7,9 @@ public class Prog {
         System.out.println(label(IntOrString.ofInt(5)));
         System.out.println(label(IntOrString.ofString("five")));
         IntOrString mixed = IntOrString.ofInt(1);
-        System.out.println("now " + (mixed.isInt() ? String.valueOf(mixed.asInt()) : mixed.asString()));
+        System.out.println("now " + mixed.asInt());
         mixed = IntOrString.ofString("one");
-        System.out.println("now " + (mixed.isInt() ? String.valueOf(mixed.asInt()) : mixed.asString()));
+        System.out.println("now " + mixed.asString());
     }
 }
 

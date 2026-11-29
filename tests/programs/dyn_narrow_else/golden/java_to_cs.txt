@@ -2,10 +2,22 @@ using System;
 
 public class Prog
 {
+    public static string describe(dynamic v)
+    {
+        if (!(v is int))
+        {
+            return "not a number";
+        }
+        else
+        {
+            return "number " + v * 2;
+        }
+    }
+
     public static void run()
     {
-        Console.WriteLine("number " + 21 * 2);
-        Console.WriteLine("not a number");
-        Console.WriteLine("not a number");
+        Console.WriteLine(describe(21));
+        Console.WriteLine(describe("21"));
+        Console.WriteLine(describe(false));
     }
 }

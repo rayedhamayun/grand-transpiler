@@ -1,0 +1,21 @@
+public class Prog {
+    public static void run() {
+        Base v = new Base();
+        System.out.println(v.describe());
+        v = new Derived();
+        System.out.println(v.describe());
+    }
+}
+
+class Base {
+    public String describe() {
+        return "base";
+    }
+}
+
+class Derived extends Base {
+    @Override
+    public String describe() {
+        return super.describe() + "+derived";
+    }
+}

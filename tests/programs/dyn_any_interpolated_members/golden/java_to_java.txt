@@ -1,0 +1,25 @@
+public class Prog {
+    public static void run() {
+        Point p = new Point(3, 9);
+        String label = "pt";
+        Point point = p;
+        System.out.println(label + "(" + point.x + ", " + point.y + ") sums to " + point.sum());
+        point.x = point.x * 2;
+        label = label + "2";
+        System.out.println(label + ": " + (point.x + point.y) + " and " + (point.sum() > 20 ? "big" : "small"));
+    }
+}
+
+class Point {
+    public int x;
+    public int y;
+
+    public Point(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum() {
+        return this.x + this.y;
+    }
+}

@@ -1,0 +1,185 @@
+public class Prog {
+    public static void run() {
+        Hero hero = new Hero();
+        Game game = new Game(hero);
+        game.add(ChestOrGoblinOrHero.ofGoblin(new Goblin("grub", 8, 2)));
+        game.add(ChestOrGoblinOrHero.ofGoblin(new Goblin("snag", 6, 3)));
+        Chest chest = new Chest(30);
+        game.add(ChestOrGoblinOrHero.ofChest(chest));
+        while (hero.alive() && !chest.opened && game.turn < 12) {
+            game.step();
+        }
+        System.out.println("hero " + hero.hp + " hp, " + hero.gold + " gold after " + game.turn + " turns");
+    }
+}
+
+class Hero {
+    public String name = "hero";
+    public int hp = 20;
+    public int attack = 5;
+    public int gold = 0;
+
+    public boolean alive() {
+        return this.hp > 0;
+    }
+
+    public String tick(Game game) {
+        EntityCell c = game.cells;
+        while (c != null) {
+            ChestOrGoblinOrHero e = c.entity;
+            if (e.isGoblin() && e.asGoblin().alive()) {
+                e.asGoblin().hp -= this.attack;
+                return e.asGoblin().hp > 0 ? "hero hits " + e.asGoblin().name + " (" + e.asGoblin().hp + " left)" : "hero defeats " + e.asGoblin().name;
+            }
+            c = c.next;
+        }
+        c = game.cells;
+        while (c != null) {
+            ChestOrGoblinOrHero e = c.entity;
+            if (e.isChest() && !e.asChest().opened) {
+                e.asChest().opened = true;
+                this.gold += e.asChest().gold;
+                return "hero opens the chest: " + e.asChest().gold + " gold";
+            }
+            c = c.next;
+        }
+        return "hero waits";
+    }
+}
+
+class Goblin {
+    public String name;
+    public int hp;
+    public int damage;
+
+    public Goblin(String name, int hp, int damage) {
+        this.name = name;
+        this.hp = hp;
+        this.damage = damage;
+    }
+
+    public boolean alive() {
+        return this.hp > 0;
+    }
+
+    public String tick(Game game) {
+        Hero h = game.hero;
+        h.hp -= this.damage;
+        return this.name + " hits hero for " + this.damage + " (" + h.hp + " hp)";
+    }
+}
+
+class Chest {
+    public int gold;
+    public boolean opened = false;
+
+    public Chest(int gold) {
+        this.gold = gold;
+    }
+
+    public boolean alive() {
+        return !this.opened;
+    }
+
+    public String tick(Game game) {
+        return "";
+    }
+}
+
+class EntityCell {
+    public ChestOrGoblinOrHero entity;
+    public EntityCell next = null;
+
+    public EntityCell(ChestOrGoblinOrHero entity) {
+        this.entity = entity;
+    }
+}
+
+class Game {
+    public Hero hero;
+    public EntityCell cells = null;
+    public EntityCell tail = null;
+    public int turn = 0;
+
+    public Game(Hero hero) {
+        this.hero = hero;
+        this.add(ChestOrGoblinOrHero.ofHero(hero));
+    }
+
+    public void add(ChestOrGoblinOrHero e) {
+        EntityCell cell = new EntityCell(e);
+        if (this.tail == null) {
+            this.cells = cell;
+        } else {
+            this.tail.next = cell;
+        }
+        this.tail = cell;
+    }
+
+    public void step() {
+        this.turn++;
+        EntityCell c = this.cells;
+        while (c != null) {
+            ChestOrGoblinOrHero e = c.entity;
+            if ((e.isChest() ? e.asChest().alive() : e.isGoblin() ? e.asGoblin().alive() : e.asHero().alive()) && this.hero.alive()) {
+                String msg = e.isChest() ? e.asChest().tick(this) : e.isGoblin() ? e.asGoblin().tick(this) : e.asHero().tick(this);
+                if (!msg.equals("")) {
+                    System.out.println("t" + this.turn + " " + msg);
+                }
+            }
+            c = c.next;
+        }
+    }
+}
+
+class ChestOrGoblinOrHero {
+    private int tag;
+    private Chest chestValue;
+    private Goblin goblinValue;
+    private Hero heroValue;
+
+    public static ChestOrGoblinOrHero ofChest(Chest value) {
+        final ChestOrGoblinOrHero result = new ChestOrGoblinOrHero();
+        result.tag = 0;
+        result.chestValue = value;
+        return result;
+    }
+
+    public static ChestOrGoblinOrHero ofGoblin(Goblin value) {
+        final ChestOrGoblinOrHero result = new ChestOrGoblinOrHero();
+        result.tag = 1;
+        result.goblinValue = value;
+        return result;
+    }
+
+    public static ChestOrGoblinOrHero ofHero(Hero value) {
+        final ChestOrGoblinOrHero result = new ChestOrGoblinOrHero();
+        result.tag = 2;
+        result.heroValue = value;
+        return result;
+    }
+
+    public boolean isChest() {
+        return this.tag == 0;
+    }
+
+    public boolean isGoblin() {
+        return this.tag == 1;
+    }
+
+    public boolean isHero() {
+        return this.tag == 2;
+    }
+
+    public Chest asChest() {
+        return this.chestValue;
+    }
+
+    public Goblin asGoblin() {
+        return this.goblinValue;
+    }
+
+    public Hero asHero() {
+        return this.heroValue;
+    }
+}

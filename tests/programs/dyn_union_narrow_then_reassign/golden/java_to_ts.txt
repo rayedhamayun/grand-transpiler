@@ -1,0 +1,30 @@
+export class Point {
+    x: number = 0;
+    y: number = 0;
+
+    constructor(x: number, y: number) {
+        this.x = x;
+        this.y = y;
+    }
+
+    sum(): number {
+        return this.x + this.y;
+    }
+}
+
+export function run(): void {
+    let v: any = new Point(1, 2);
+    if (v instanceof Point) {
+        console.log((v as Point).sum());
+        v = 10;
+        console.log(v + 1);
+        v = "after";
+        console.log(v + "!");
+    }
+    v = new Point(5, 5);
+    if (v instanceof Point) {
+        const s = (v as Point).sum();
+        v = s * 2;
+    }
+    console.log(typeof v === "number" ? "doubled " + v : "unchanged");
+}

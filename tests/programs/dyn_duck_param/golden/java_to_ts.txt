@@ -22,11 +22,16 @@ export class Parrot {
     }
 }
 
+export function meet(thing: any, who: string): number {
+    if (thing instanceof Robot) {
+        (thing as Robot).greet(who);
+        return (thing as Robot).power * 10;
+    }
+    (thing as Parrot).greet(who);
+    return (thing as Parrot).power * 10;
+}
+
 export function run(): void {
-    const robot = new Robot();
-    robot.greet("cy");
-    console.log(robot.power * 10);
-    const parrot = new Parrot();
-    parrot.greet("di");
-    console.log(parrot.power * 10);
+    console.log(meet(new Robot(), "cy"));
+    console.log(meet(new Parrot(), "di"));
 }

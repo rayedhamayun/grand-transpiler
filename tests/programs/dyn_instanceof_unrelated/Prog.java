@@ -15,9 +15,15 @@ class Parrot {
 }
 
 public class Prog {
+    static String service(Object thing) {
+        if (thing instanceof Robot) {
+            return ((Robot) thing).name() + " " + ((Robot) thing).charge();
+        }
+        return ((Parrot) thing).name() + " fed";
+    }
+
     public static void run() {
-        Robot robot = new Robot();
-        System.out.println(robot.name() + " " + robot.charge());
-        System.out.println(new Parrot().name() + " fed");
+        System.out.println(service(new Robot()));
+        System.out.println(service(new Parrot()));
     }
 }

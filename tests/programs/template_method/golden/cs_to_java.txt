@@ -1,0 +1,64 @@
+public class Prog {
+    public static void run() {
+        Squares s = new Squares();
+        System.out.println(s.render());
+        System.out.println(s.render());
+        System.out.println(new Countdown(5).render());
+    }
+}
+
+abstract class Report {
+    protected int lines = 0;
+
+    public abstract String title();
+
+    public abstract String row(int i);
+
+    public int rows() {
+        return 3;
+    }
+
+    public String render() {
+        String out_ = "== " + this.title() + " ==";
+        for (int i = 1; i <= this.rows(); i++) {
+            out_ = out_ + " | " + this.row(i);
+            this.lines++;
+        }
+        return out_ + " (" + this.lines + " lines)";
+    }
+}
+
+class Squares extends Report {
+    @Override
+    public String title() {
+        return "squares";
+    }
+
+    @Override
+    public String row(int i) {
+        return i + "^2=" + i * i;
+    }
+}
+
+class Countdown extends Report {
+    private int from;
+
+    public Countdown(int from) {
+        this.from = from;
+    }
+
+    @Override
+    public String title() {
+        return "countdown from " + this.from;
+    }
+
+    @Override
+    public String row(int i) {
+        return "" + (this.from - i + 1);
+    }
+
+    @Override
+    public int rows() {
+        return this.from;
+    }
+}

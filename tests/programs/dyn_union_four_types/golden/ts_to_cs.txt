@@ -1,0 +1,128 @@
+using System;
+
+public class Prog
+{
+    public static string kind(IntOrBoolOrStringOrPoint v)
+    {
+        if (v.isBool())
+        {
+            return v.asBool() ? "yes" : "no";
+        }
+        if (v.isInt())
+        {
+            return "n" + (v.asInt() + 1);
+        }
+        if (v.isPoint())
+        {
+            return "p" + v.asPoint().sum();
+        }
+        return "s" + v.asString();
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(kind(IntOrBoolOrStringOrPoint.ofBool(true)));
+        Console.WriteLine(kind(IntOrBoolOrStringOrPoint.ofBool(false)));
+        Console.WriteLine(kind(IntOrBoolOrStringOrPoint.ofInt(9)));
+        Console.WriteLine(kind(IntOrBoolOrStringOrPoint.ofPoint(new Point(4, 5))));
+        Console.WriteLine(kind(IntOrBoolOrStringOrPoint.ofString("x")));
+    }
+}
+
+public class Point
+{
+    public int x;
+    public int y;
+
+    public Point(int x, int y)
+    {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum()
+    {
+        return this.x + this.y;
+    }
+}
+
+public class IntOrBoolOrStringOrPoint
+{
+    private int tag;
+    private int intValue;
+    private bool boolValue;
+    private string stringValue;
+    private Point pointValue;
+
+    public static IntOrBoolOrStringOrPoint ofInt(int value)
+    {
+        IntOrBoolOrStringOrPoint result = new IntOrBoolOrStringOrPoint();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrBoolOrStringOrPoint ofBool(bool value)
+    {
+        IntOrBoolOrStringOrPoint result = new IntOrBoolOrStringOrPoint();
+        result.tag = 1;
+        result.boolValue = value;
+        return result;
+    }
+
+    public static IntOrBoolOrStringOrPoint ofString(string value)
+    {
+        IntOrBoolOrStringOrPoint result = new IntOrBoolOrStringOrPoint();
+        result.tag = 2;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static IntOrBoolOrStringOrPoint ofPoint(Point value)
+    {
+        IntOrBoolOrStringOrPoint result = new IntOrBoolOrStringOrPoint();
+        result.tag = 3;
+        result.pointValue = value;
+        return result;
+    }
+
+    public bool isInt()
+    {
+        return this.tag == 0;
+    }
+
+    public bool isBool()
+    {
+        return this.tag == 1;
+    }
+
+    public bool isString()
+    {
+        return this.tag == 2;
+    }
+
+    public bool isPoint()
+    {
+        return this.tag == 3;
+    }
+
+    public int asInt()
+    {
+        return this.intValue;
+    }
+
+    public bool asBool()
+    {
+        return this.boolValue;
+    }
+
+    public string asString()
+    {
+        return this.stringValue;
+    }
+
+    public Point asPoint()
+    {
+        return this.pointValue;
+    }
+}

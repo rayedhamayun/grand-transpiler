@@ -1,0 +1,98 @@
+public class Prog {
+    public static void run() {
+        Box list = new Box(IntOrStringOrPoint.ofInt(1), new Box(IntOrStringOrPoint.ofString("skip"), new Box(IntOrStringOrPoint.ofInt(2), new Box(IntOrStringOrPoint.ofPoint(new Point(4, 4)), new Box(IntOrStringOrPoint.ofInt(100), null)))));
+        int total = 0;
+        int stoppedAt = 0;
+        while (list != null) {
+            IntOrStringOrPoint v = list.value;
+            list = list.next;
+            if (v.isString()) {
+                System.out.println("skipping " + v.asString());
+                continue;
+            }
+            if (v.isPoint()) {
+                stoppedAt = v.asPoint().sum();
+                break;
+            }
+            total += v.asInt();
+        }
+        System.out.println(total + " " + stoppedAt);
+        System.out.println(list == null ? "end" : "stopped early");
+    }
+}
+
+class Point {
+    public int x;
+    public int y;
+
+    public Point(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum() {
+        return this.x + this.y;
+    }
+}
+
+class Box {
+    public IntOrStringOrPoint value;
+    public Box next;
+
+    public Box(IntOrStringOrPoint value, Box next) {
+        this.value = value;
+        this.next = next;
+    }
+}
+
+class IntOrStringOrPoint {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+    private Point pointValue;
+
+    public static IntOrStringOrPoint ofInt(int value) {
+        final IntOrStringOrPoint result = new IntOrStringOrPoint();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrPoint ofString(String value) {
+        final IntOrStringOrPoint result = new IntOrStringOrPoint();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrPoint ofPoint(Point value) {
+        final IntOrStringOrPoint result = new IntOrStringOrPoint();
+        result.tag = 2;
+        result.pointValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public boolean isPoint() {
+        return this.tag == 2;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Point asPoint() {
+        return this.pointValue;
+    }
+}

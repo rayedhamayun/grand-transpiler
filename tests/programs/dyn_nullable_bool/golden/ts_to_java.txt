@@ -9,7 +9,7 @@ public class Prog {
         if (answer == null) {
             return "undecided";
         }
-        return !(answer == null) && answer.asBool() ? "yes" : "no";
+        return answer.asBool() ? "yes" : "no";
     }
 
     public static void run() {

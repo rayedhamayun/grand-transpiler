@@ -1,0 +1,131 @@
+export class Hero {
+    name: string = "hero";
+    hp: number = 20;
+    attack: number = 5;
+    gold: number = 0;
+
+    alive(): boolean {
+        return this.hp > 0;
+    }
+
+    tick(game: Game): string {
+        let c: any = game.cells;
+        while (c !== null) {
+            const e: any = c.entity;
+            if (e instanceof Goblin && e.alive()) {
+                e.hp -= this.attack;
+                return e.hp > 0 ? "hero hits " + e.name + " (" + e.hp + " left)" : "hero defeats " + e.name;
+            }
+            c = c.next;
+        }
+        c = game.cells;
+        while (c !== null) {
+            const e: any = c.entity;
+            if (e instanceof Chest && !e.opened) {
+                e.opened = true;
+                this.gold += e.gold;
+                return "hero opens the chest: " + e.gold + " gold";
+            }
+            c = c.next;
+        }
+        return "hero waits";
+    }
+}
+
+export class Goblin {
+    name: string = "";
+    hp: number = 0;
+    damage: number = 0;
+
+    constructor(name: string, hp: number, damage: number) {
+        this.name = name;
+        this.hp = hp;
+        this.damage = damage;
+    }
+
+    alive(): boolean {
+        return this.hp > 0;
+    }
+
+    tick(game: Game): string {
+        const h = game.hero;
+        h.hp -= this.damage;
+        return this.name + " hits hero for " + this.damage + " (" + h.hp + " hp)";
+    }
+}
+
+export class Chest {
+    gold: number = 0;
+    opened: boolean = false;
+
+    constructor(gold: number) {
+        this.gold = gold;
+    }
+
+    alive(): boolean {
+        return !this.opened;
+    }
+
+    tick(game: Game): string {
+        return "";
+    }
+}
+
+export class EntityCell {
+    entity: any = null;
+    next: any = null;
+
+    constructor(entity: any) {
+        this.entity = entity;
+    }
+}
+
+export class Game {
+    hero: Hero | null = null;
+    cells: any = null;
+    tail: any = null;
+    turn: number = 0;
+
+    constructor(hero: Hero) {
+        this.hero = hero;
+        this.add(hero);
+    }
+
+    add(e: any): void {
+        const cell = new EntityCell(e);
+        if (this.tail === null) {
+            this.cells = cell;
+        } else {
+            this.tail.next = cell;
+        }
+        this.tail = cell;
+    }
+
+    step(): void {
+        this.turn++;
+        let c: any = this.cells;
+        while (c !== null) {
+            const e: any = c.entity;
+            if (e.alive() && this.hero.alive()) {
+                const msg: string = e.tick(this);
+                if (msg !== "") {
+                    console.log("t" + this.turn + " " + msg);
+                }
+            }
+            c = c.next;
+        }
+    }
+}
+
+export function run(): void {
+    const hero = new Hero();
+    const game = new Game(hero);
+    game.add(new Goblin("grub", 8, 2));
+    game.add(new Goblin("snag", 6, 3));
+    const chest = new Chest(30);
+    game.add(chest);
+    while (hero.alive() && !chest.opened && game.turn < 12) {
+        game.step();
+    }
+    console.log("hero " + hero.hp + " hp, " + hero.gold + " gold after " + game.turn + " turns");
+}

@@ -2,7 +2,7 @@ using System;
 
 public class Prog
 {
-    public static int find(int target, int limit)
+    public static dynamic find(int target, int limit)
     {
         for (int i = 0; i < limit; i++)
         {
@@ -11,13 +11,13 @@ public class Prog
                 return i;
             }
         }
-        return -1;
+        return null;
     }
 
     public static void report(int target)
     {
-        int root = find(target, 20);
-        if (root == -1)
+        dynamic root = find(target, 20);
+        if (root == null)
         {
             Console.WriteLine(target + " is not a square");
         }

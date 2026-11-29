@@ -1,15 +1,55 @@
 public class Prog {
-    public static String status = "0";
+    public static IntOrString status = IntOrString.ofInt(0);
+
+    public static void setStatus(IntOrString value) {
+        status = value;
+    }
 
     public static String describe() {
-        return "status " + status;
+        return "status " + (status.isInt() ? String.valueOf(status.asInt()) : status.asString());
     }
 
     public static void run() {
         System.out.println(describe());
-        status = "ready";
+        setStatus(IntOrString.ofString("ready"));
         System.out.println(describe());
-        status = "" + 3;
+        setStatus(IntOrString.ofInt(3));
         System.out.println(describe());
+    }
+}
+
+class IntOrString {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+
+    public static IntOrString ofInt(int value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrString ofString(String value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
     }
 }

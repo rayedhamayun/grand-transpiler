@@ -1,0 +1,131 @@
+export abstract class Formula {
+}
+
+export class SumOf extends Formula {
+    a: string = "";
+    b: string = "";
+
+    constructor(a: string, b: string) {
+        super();
+        this.a = a;
+        this.b = b;
+    }
+}
+
+export class Product extends Formula {
+    a: string = "";
+    b: string = "";
+
+    constructor(a: string, b: string) {
+        super();
+        this.a = a;
+        this.b = b;
+    }
+}
+
+export class Join extends Formula {
+    a: string = "";
+    b: string = "";
+    sep: string = "";
+
+    constructor(a: string, b: string, sep: string) {
+        super();
+        this.a = a;
+        this.b = b;
+        this.sep = sep;
+    }
+}
+
+export class Cell {
+    name: string = "";
+    content: any = null;
+    next: Cell | null = null;
+
+    constructor(name: string, content: any, next: Cell) {
+        this.name = name;
+        this.content = content;
+        this.next = next;
+    }
+}
+
+export class Sheet {
+    first: Cell | null = null;
+    evaluations: number = 0;
+
+    find(name: string): Cell {
+        for (let c = this.first; c !== null; c = c.next) {
+            if (c.name === name) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    set(name: string, content: any): void {
+        const c = this.find(name);
+        if (c !== null) {
+            c.content = content;
+        } else {
+            this.first = new Cell(name, content, this.first);
+        }
+    }
+
+    value(name: string): any {
+        const c = this.find(name);
+        if (c === null) {
+            return 0;
+        }
+        this.evaluations++;
+        const v: any = c.content;
+        if (v instanceof SumOf) {
+            const a: any = this.value((v as SumOf).a);
+            const b: any = this.value((v as SumOf).b);
+            if (typeof a === "number" && typeof b === "number") {
+                return a + b;
+            }
+            return "" + a + b;
+        }
+        if (v instanceof Product) {
+            return this.value((v as Product).a) * this.value((v as Product).b);
+        }
+        if (v instanceof Join) {
+            const j: Join = (v as Join);
+            return "" + this.value(j.a) + j.sep + this.value(j.b);
+        }
+        return v;
+    }
+
+    show(name: string): string {
+        const v: any = this.value(name);
+        return name + "=" + (typeof v === "number" ? "#" + v : "'" + v + "'");
+    }
+
+    formulas(): number {
+        let n = 0;
+        for (let c = this.first; c !== null; c = c.next) {
+            if (c.content instanceof Formula) {
+                n++;
+            }
+        }
+        return n;
+    }
+}
+
+export function run(): void {
+    const s = new Sheet();
+    s.set("a", 4);
+    s.set("b", 5);
+    s.set("c", new SumOf("a", "b"));
+    s.set("d", new Product("c", "c"));
+    s.set("title", "total");
+    s.set("e", new Join("title", "d", ": "));
+    s.set("f", new SumOf("title", "a"));
+    console.log(s.show("a") + " " + s.show("b") + " " + s.show("c"));
+    console.log(s.show("d") + " " + s.show("e") + " " + s.show("f"));
+    console.log(s.show("missing") + " " + s.formulas() + " " + s.evaluations);
+    s.set("a", 10);
+    console.log(s.show("c") + " " + s.show("d") + " " + s.show("e"));
+    s.set("b", "x");
+    s.set("d", 7);
+    console.log(s.show("c") + " " + s.show("e") + " " + s.formulas());
+}

@@ -1,5 +1,9 @@
 public class Prog {
-    static String status = "0";
+    static Object status = 0;
+
+    static void setStatus(Object value) {
+        status = value;
+    }
 
     static String describe() {
         return "status " + status;
@@ -7,9 +11,9 @@ public class Prog {
 
     public static void run() {
         System.out.println(describe());
-        status = "ready";
+        setStatus("ready");
         System.out.println(describe());
-        status = "" + 3;
+        setStatus(3);
         System.out.println(describe());
     }
 }

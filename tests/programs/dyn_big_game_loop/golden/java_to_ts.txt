@@ -1,0 +1,139 @@
+function checkedCast<T>(value: object | null, type: abstract new (...args: never[]) => T): T {
+    if (value !== null && !(value instanceof type)) {
+        throw new TypeError("cannot cast to " + type.name);
+    }
+    return value as T;
+}
+
+export abstract class Entity {
+    abstract alive(): boolean;
+
+    abstract tick(game: Game): string;
+}
+
+export class Hero extends Entity {
+    name: string = "hero";
+    hp: number = 20;
+    attack: number = 5;
+    gold: number = 0;
+
+    override alive(): boolean {
+        return this.hp > 0;
+    }
+
+    override tick(game: Game): string {
+        for (let c = game.cells; c !== null; c = c.next) {
+            if (c.entity instanceof Goblin && c.entity.alive()) {
+                const g = checkedCast(c.entity, Goblin);
+                g.hp -= this.attack;
+                return g.hp > 0 ? "hero hits " + g.name + " (" + g.hp + " left)" : "hero defeats " + g.name;
+            }
+        }
+        for (let c = game.cells; c !== null; c = c.next) {
+            if (c.entity instanceof Chest && !checkedCast(c.entity, Chest).opened) {
+                const chest = checkedCast(c.entity, Chest);
+                chest.opened = true;
+                this.gold += chest.gold;
+                return "hero opens the chest: " + chest.gold + " gold";
+            }
+        }
+        return "hero waits";
+    }
+}
+
+export class Goblin extends Entity {
+    name: string = "";
+    hp: number = 0;
+    damage: number = 0;
+
+    constructor(name: string, hp: number, damage: number) {
+        super();
+        this.name = name;
+        this.hp = hp;
+        this.damage = damage;
+    }
+
+    override alive(): boolean {
+        return this.hp > 0;
+    }
+
+    override tick(game: Game): string {
+        const h = game.hero;
+        h.hp -= this.damage;
+        return this.name + " hits hero for " + this.damage + " (" + h.hp + " hp)";
+    }
+}
+
+export class Chest extends Entity {
+    gold: number = 0;
+    opened: boolean = false;
+
+    constructor(gold: number) {
+        super();
+        this.gold = gold;
+    }
+
+    override alive(): boolean {
+        return !this.opened;
+    }
+
+    override tick(game: Game): string {
+        return "";
+    }
+}
+
+export class EntityCell {
+    entity: Entity | null = null;
+    next: EntityCell | null = null;
+
+    constructor(entity: Entity) {
+        this.entity = entity;
+    }
+}
+
+export class Game {
+    hero: Hero | null = null;
+    cells: EntityCell | null = null;
+    tail: EntityCell | null = null;
+    turn: number = 0;
+
+    constructor(hero: Hero) {
+        this.hero = hero;
+        this.add(hero);
+    }
+
+    add(e: Entity): void {
+        const cell = new EntityCell(e);
+        if (this.tail === null) {
+            this.cells = cell;
+        } else {
+            this.tail.next = cell;
+        }
+        this.tail = cell;
+    }
+
+    step(): void {
+        this.turn++;
+        for (let c = this.cells; c !== null; c = c.next) {
+            if (c.entity.alive() && this.hero.alive()) {
+                const msg = c.entity.tick(this);
+                if (msg !== "") {
+                    console.log("t" + this.turn + " " + msg);
+                }
+            }
+        }
+    }
+}
+
+export function run(): void {
+    const hero = new Hero();
+    const game = new Game(hero);
+    game.add(new Goblin("grub", 8, 2));
+    game.add(new Goblin("snag", 6, 3));
+    const chest = new Chest(30);
+    game.add(chest);
+    while (hero.alive() && !chest.opened && game.turn < 12) {
+        game.step();
+    }
+    console.log("hero " + hero.hp + " hp, " + hero.gold + " gold after " + game.turn + " turns");
+}

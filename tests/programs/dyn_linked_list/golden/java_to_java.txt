@@ -1,0 +1,27 @@
+public class Prog {
+    public static int total(Node head) {
+        int sum = 0;
+        Node node = head;
+        while (node != null) {
+            sum = sum + node.value;
+            node = node.next;
+        }
+        return sum;
+    }
+
+    public static void run() {
+        Node list = new Node(1, new Node(2, new Node(3, null)));
+        System.out.println(total(list));
+        System.out.println(total(null));
+    }
+}
+
+class Node {
+    public int value;
+    public Node next;
+
+    public Node(int value, Node next) {
+        this.value = value;
+        this.next = next;
+    }
+}

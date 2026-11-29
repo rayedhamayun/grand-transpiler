@@ -1,0 +1,16 @@
+export function run(): void {
+    let v: any = 0;
+    let steps = 0;
+    while (typeof v === "number") {
+        const n: number = v;
+        v = n > 3 ? "done after " + n : n + 1;
+        steps++;
+    }
+    console.log(v + " in " + steps);
+    let w: any = "start";
+    while (typeof w === "string") {
+        const s: string = w;
+        w = s.length > 7 ? s.length : s + "+";
+    }
+    console.log(w * 2);
+}

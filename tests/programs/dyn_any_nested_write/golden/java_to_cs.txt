@@ -1,0 +1,31 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        dynamic o = new Outer();
+        ((Outer)o).inner.value = 5;
+        ((Outer)o).inner.value += 3;
+        ((Outer)o).inner.name = ((Outer)o).inner.name + "ner";
+        ((Outer)o).count = ((Outer)o).inner.value * 2;
+        Console.WriteLine(((Outer)o).inner.value);
+        Console.WriteLine(((Outer)o).inner.name);
+        Console.WriteLine(((Outer)o).count);
+        dynamic other = ((Outer)o).inner;
+        ((Inner)other).value = 100;
+        Console.WriteLine(((Outer)o).inner.value + ((Outer)o).count);
+    }
+}
+
+public class Inner
+{
+    public int value = 1;
+    public string name = "in";
+}
+
+public class Outer
+{
+    public Inner inner = new Inner();
+    public int count = 0;
+}

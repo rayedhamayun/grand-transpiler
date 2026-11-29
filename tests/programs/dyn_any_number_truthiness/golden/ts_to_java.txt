@@ -1,0 +1,20 @@
+public class Prog {
+    public static String sign(int v) {
+        return v != 0 ? v > 0 ? "positive" : "negative" : "zero";
+    }
+
+    public static void run() {
+        System.out.println(sign(0));
+        System.out.println(sign(4));
+        System.out.println(sign(-2));
+        int n = 3;
+        int steps = 0;
+        while (n != 0) {
+            n = n - 1;
+            steps++;
+        }
+        System.out.println(steps + " " + n);
+        final int left = 0;
+        System.out.println(left != 0 ? left : 9);
+    }
+}

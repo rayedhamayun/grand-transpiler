@@ -2,7 +2,12 @@ using System;
 
 public class Prog
 {
-    public static string status = "0";
+    public static dynamic status = 0;
+
+    public static void setStatus(dynamic value)
+    {
+        status = value;
+    }
 
     public static string describe()
     {
@@ -12,9 +17,9 @@ public class Prog
     public static void run()
     {
         Console.WriteLine(describe());
-        status = "ready";
+        setStatus("ready");
         Console.WriteLine(describe());
-        status = "" + 3;
+        setStatus(3);
         Console.WriteLine(describe());
     }
 }

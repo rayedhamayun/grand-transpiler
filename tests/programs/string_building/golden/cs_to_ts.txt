@@ -1,0 +1,35 @@
+export function repeat(s: string, n: number): string {
+    let out_ = "";
+    for (let i = 0; i < n; i++) {
+        out_ = out_ + s;
+    }
+    return out_;
+}
+
+export function padLeft(s: string, width: number, fill: string): string {
+    let out_ = s;
+    while (out_.length < width) {
+        out_ = fill + out_;
+    }
+    return out_;
+}
+
+export function box(text: string): string {
+    const edge = "+" + repeat("-", text.length + 2) + "+";
+    return edge + "|" + " " + text + " " + "|" + edge;
+}
+
+export function run(): void {
+    console.log(repeat("ab", 3) + "|" + repeat("x", 0) + "|");
+    console.log(padLeft("42", 6, "0") + " " + padLeft("toolong", 3, "*"));
+    console.log(box("hi"));
+    const a = repeat("na", 4) + " batman";
+    const b = "nananana" + " " + "batman";
+    console.log(a === b ? "same text" : "different text");
+    console.log(a.length + b.length + " " + (a.length > 10 ? "long" : "short"));
+    let table = "";
+    for (let i = 1; i <= 3; i++) {
+        table = table + padLeft("" + i * i * i, 4, " ") + ";";
+    }
+    console.log(table);
+}

@@ -1,36 +1,37 @@
 public class Prog {
-    static boolean hasBest = false;
-    static int best = 0;
+    static Object best = null;
 
     static void consider(int value) {
-        if (!hasBest || value > best) {
+        if (best == null || value > (Integer) best) {
             best = value;
-            hasBest = true;
         }
     }
 
-    static String describe(boolean found, int value) {
-        if (!found) {
+    static String describe(Object found) {
+        if (found == null) {
             return "nothing";
         }
-        return "found " + value;
+        return "found " + found;
     }
 
     public static void run() {
-        System.out.println(describe(hasBest, best));
+        System.out.println(describe(best));
         consider(3);
         consider(9);
         consider(4);
-        System.out.println(describe(hasBest, best));
-        System.out.println(best + 1);
+        System.out.println(describe(best));
+        System.out.println((Integer) best + 1);
 
-        String note = "";
-        if (note.equals("")) {
+        Object note = null;
+        if (note == null) {
             System.out.println("no note yet");
         }
         note = "ready";
         System.out.println(note + "!");
 
-        System.out.println("still empty");
+        Object empty = null;
+        if (empty == null) {
+            System.out.println("still empty");
+        }
     }
 }

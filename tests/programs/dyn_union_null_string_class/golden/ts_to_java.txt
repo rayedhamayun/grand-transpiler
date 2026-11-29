@@ -1,0 +1,70 @@
+public class Prog {
+    public static StringOrCounter state = null;
+
+    public static String report() {
+        if (state == null) {
+            return "unset";
+        }
+        if (state.isCounter()) {
+            return "count " + state.asCounter().tick();
+        }
+        return "label " + state.asString();
+    }
+
+    public static void run() {
+        System.out.println(report());
+        state = StringOrCounter.ofString("ready");
+        System.out.println(report());
+        state = StringOrCounter.ofCounter(new Counter());
+        System.out.println(report());
+        System.out.println(report());
+    }
+}
+
+class Counter {
+    public int count = 0;
+
+    public int tick() {
+        this.count = this.count + 1;
+        return this.count;
+    }
+}
+
+class StringOrCounter {
+    private int tag;
+    private String stringValue;
+    private Counter counterValue;
+
+    public static StringOrCounter ofString(String value) {
+        final StringOrCounter result = new StringOrCounter();
+        result.tag = 0;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static StringOrCounter ofCounter(Counter value) {
+        if (value == null) {
+            return null;
+        }
+        final StringOrCounter result = new StringOrCounter();
+        result.tag = 1;
+        result.counterValue = value;
+        return result;
+    }
+
+    public boolean isString() {
+        return this.tag == 0;
+    }
+
+    public boolean isCounter() {
+        return this.tag == 1;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Counter asCounter() {
+        return this.counterValue;
+    }
+}

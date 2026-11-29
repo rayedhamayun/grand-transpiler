@@ -1,0 +1,104 @@
+export class Alert {
+    level: number = 0;
+    text: string = "";
+
+    constructor(level: number, text: string) {
+        this.level = level;
+        this.text = text;
+    }
+}
+
+export class Logger {
+    lines: number = 0;
+
+    handle(evt: any): string {
+        this.lines++;
+        if (typeof evt === "string") {
+            return "log: " + evt;
+        }
+        if (typeof evt === "number") {
+            return "log: reading " + evt;
+        }
+        return "log: alert " + evt.text;
+    }
+}
+
+export class Thermostat {
+    target: number = 20;
+
+    handle(evt: any): string {
+        if (typeof evt === "number") {
+            const diff: number = evt - this.target;
+            return diff > 0 ? "cool by " + diff : diff < 0 ? "heat by " + -diff : "steady";
+        }
+        if (typeof evt === "string" && evt === "reset") {
+            this.target = 20;
+            return "target reset";
+        }
+        return "ignored";
+    }
+}
+
+export class Pager {
+    pages: number = 0;
+
+    handle(evt: any): string {
+        if (evt instanceof Alert && evt.level > 2) {
+            this.pages++;
+            return "page #" + this.pages + ": " + evt.text;
+        }
+        return "quiet";
+    }
+}
+
+export class Subscription {
+    handler: any = null;
+    next: any = null;
+
+    constructor(handler: any, next: any) {
+        this.handler = handler;
+        this.next = next;
+    }
+}
+
+export class Bus {
+    subs: any = null;
+    published: number = 0;
+
+    subscribe(h: any): void {
+        this.subs = new Subscription(h, this.subs);
+    }
+
+    publish(evt: any): void {
+        this.published++;
+        let s: any = this.subs;
+        while (s !== null) {
+            console.log("  " + s.handler.handle(evt));
+            s = s.next;
+        }
+    }
+}
+
+export function run(): void {
+    const bus = new Bus();
+    const log = new Logger();
+    const thermo = new Thermostat();
+    const pager = new Pager();
+    bus.subscribe(log);
+    bus.subscribe(thermo);
+    bus.subscribe(pager);
+    console.log("23:");
+    bus.publish(23);
+    console.log("boot:");
+    bus.publish("boot");
+    console.log("minor alert:");
+    bus.publish(new Alert(1, "disk 80%"));
+    console.log("major alert:");
+    bus.publish(new Alert(3, "disk full"));
+    thermo.target = 25;
+    console.log("18:");
+    bus.publish(18);
+    console.log("reset:");
+    bus.publish("reset");
+    console.log(log.lines + " " + pager.pages + " " + bus.published + " " + thermo.target);
+}

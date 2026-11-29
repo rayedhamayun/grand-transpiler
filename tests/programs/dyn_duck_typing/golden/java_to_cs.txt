@@ -4,12 +4,26 @@ public class Prog
 {
     public static void run()
     {
-        Robot robot = new Robot();
-        Console.WriteLine(robot.name() + " " + robot.power);
-        robot.greet("ann");
-        Parrot parrot = new Parrot();
-        Console.WriteLine(parrot.name() + " " + parrot.power);
-        parrot.greet("bob");
+        dynamic thing = new Robot();
+        Console.WriteLine((thing is Robot ? ((Robot)thing).name() : ((Parrot)thing).name()) + " " + (thing is Robot ? ((Robot)thing).power : ((Parrot)thing).power));
+        if (thing is Robot)
+        {
+            ((Robot)thing).greet("ann");
+        }
+        else
+        {
+            ((Parrot)thing).greet("ann");
+        }
+        thing = new Parrot();
+        Console.WriteLine((thing is Robot ? ((Robot)thing).name() : ((Parrot)thing).name()) + " " + (thing is Robot ? ((Robot)thing).power : ((Parrot)thing).power));
+        if (thing is Robot)
+        {
+            ((Robot)thing).greet("bob");
+        }
+        else
+        {
+            ((Parrot)thing).greet("bob");
+        }
     }
 }
 

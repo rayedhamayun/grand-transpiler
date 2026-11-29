@@ -1,0 +1,42 @@
+using System;
+
+public class Prog
+{
+    public static string yearly(dynamic a)
+    {
+        Savings s = (Savings)a;
+        return s.owner + " earns " + s.balance * s.rate / 100;
+    }
+
+    public static void run()
+    {
+        dynamic s = new Savings("ann", 2000, 5);
+        Console.WriteLine(yearly(s));
+        ((Savings)s).balance = ((Savings)s).balance + 1000;
+        ((Savings)s).rate++;
+        Console.WriteLine(yearly(s));
+        Console.WriteLine(((Savings)s).owner.Length + ((Savings)s).rate);
+    }
+}
+
+public class Account
+{
+    public string owner;
+    public int balance;
+
+    public Account(string owner, int balance)
+    {
+        this.owner = owner;
+        this.balance = balance;
+    }
+}
+
+public class Savings : Account
+{
+    public int rate;
+
+    public Savings(string owner, int balance, int rate) : base(owner, balance)
+    {
+        this.rate = rate;
+    }
+}

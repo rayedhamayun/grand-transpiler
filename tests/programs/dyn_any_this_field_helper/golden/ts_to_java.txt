@@ -1,0 +1,38 @@
+public class Prog {
+    public static void run() {
+        final Report r = new Report(new Formatter("[", "]"));
+        System.out.println(r.line(4));
+        System.out.println(r.line(5));
+        r.helper = new Formatter("<", ">");
+        System.out.println(r.line(6));
+        System.out.println(r.helper.open + r.helper.wrap("x"));
+    }
+}
+
+class Formatter {
+    public String open;
+    public String close;
+
+    public Formatter(String open, String close) {
+        this.open = open;
+        this.close = close;
+    }
+
+    public String wrap(String s) {
+        return this.open + s + this.close;
+    }
+}
+
+class Report {
+    public Formatter helper;
+    public int lines = 0;
+
+    public Report(Formatter helper) {
+        this.helper = helper;
+    }
+
+    public String line(int x) {
+        this.lines++;
+        return this.helper.wrap("" + x) + " " + this.lines;
+    }
+}

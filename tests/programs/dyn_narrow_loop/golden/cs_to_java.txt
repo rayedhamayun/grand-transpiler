@@ -2,11 +2,11 @@ public class Prog {
     public static void run() {
         IntOrString x = IntOrString.ofInt(0);
         while (x.isInt() && x.asInt() < 4) {
-            x = x.isInt() ? IntOrString.ofInt(x.asInt() + 1) : IntOrString.ofString(x.asString() + 1);
+            x = IntOrString.ofInt(x.asInt() + 1);
         }
         System.out.println(x.isInt() ? String.valueOf(x.asInt()) : x.asString());
         x = IntOrString.ofString("end");
-        System.out.println(x.isInt() ? String.valueOf(x.asInt()) : x.asString());
+        System.out.println(x.asString());
     }
 }
 

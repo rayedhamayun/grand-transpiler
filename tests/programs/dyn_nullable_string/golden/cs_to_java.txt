@@ -2,7 +2,7 @@ public class Prog {
     public static NullableString nickname = null;
 
     public static String greeting() {
-        return nickname == null ? "hello stranger" : "hello " + (nickname == null ? "" : nickname.asString());
+        return nickname == null ? "hello stranger" : "hello " + nickname.asString();
     }
 
     public static void run() {

@@ -1,0 +1,74 @@
+using System;
+
+public class Prog
+{
+    public static Person boss(Person p)
+    {
+        Person top = p;
+        while (top.manager != null)
+        {
+            top = top.manager;
+        }
+        return top;
+    }
+
+    public static Person commonManager(Person a, Person b)
+    {
+        for (Person x = a.manager; x != null; x = x.manager)
+        {
+            for (Person y = b.manager; y != null; y = y.manager)
+            {
+                if (x == y)
+                {
+                    return x;
+                }
+            }
+        }
+        return null;
+    }
+
+    public static void run()
+    {
+        Person ceo = new Person("ceo", null);
+        Person vp = new Person("vp", ceo);
+        Person lead = new Person("lead", vp);
+        Person dev = new Person("dev", lead);
+        Person ops = new Person("ops", vp);
+        Person loner = new Person("loner", null);
+        Console.WriteLine(dev.chain() + " (" + dev.depth() + ")");
+        Console.WriteLine(boss(ops).name + " " + boss(loner).name);
+        Person c = commonManager(dev, ops);
+        Console.WriteLine(c == null ? "none" : c.name);
+        Person d = commonManager(dev, loner);
+        Console.WriteLine(d == null ? "none" : d.name);
+        lead.manager = null;
+        Console.WriteLine(dev.chain() + " " + boss(dev).name);
+    }
+}
+
+public class Person
+{
+    public string name;
+    public Person manager;
+
+    public Person(string name, Person manager)
+    {
+        this.name = name;
+        this.manager = manager;
+    }
+
+    public string chain()
+    {
+        return this.manager == null ? this.name : this.name + " > " + this.manager.chain();
+    }
+
+    public int depth()
+    {
+        int d = 0;
+        for (Person m = this.manager; m != null; m = m.manager)
+        {
+            d++;
+        }
+        return d;
+    }
+}

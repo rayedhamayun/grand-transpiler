@@ -1,15 +1,13 @@
-export let hasBest = false;
-export let best = 0;
+export let best: any = null;
 
 export function offer(score: number): void {
-    if (!hasBest || score > best) {
+    if (best === null || score > best) {
         best = score;
-        hasBest = true;
     }
 }
 
 export function run(): void {
-    console.log(!hasBest ? "no best yet" : "has best");
+    console.log(best === null ? "no best yet" : "has best");
     offer(4);
     offer(11);
     offer(7);

@@ -1,0 +1,132 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Bus bus = new Bus();
+        Logger log = new Logger();
+        Thermostat thermo = new Thermostat();
+        Pager pager = new Pager();
+        bus.subscribe(log);
+        bus.subscribe(thermo);
+        bus.subscribe(pager);
+        Console.WriteLine("23:");
+        bus.publish(23);
+        Console.WriteLine("boot:");
+        bus.publish("boot");
+        Console.WriteLine("minor alert:");
+        bus.publish(new Alert(1, "disk 80%"));
+        Console.WriteLine("major alert:");
+        bus.publish(new Alert(3, "disk full"));
+        thermo.target = 25;
+        Console.WriteLine("18:");
+        bus.publish(18);
+        Console.WriteLine("reset:");
+        bus.publish("reset");
+        Console.WriteLine(log.lines + " " + pager.pages + " " + bus.published + " " + thermo.target);
+    }
+}
+
+public class Alert
+{
+    public int level;
+    public string text;
+
+    public Alert(int level, string text)
+    {
+        this.level = level;
+        this.text = text;
+    }
+}
+
+public abstract class Handler
+{
+    public abstract string handle(dynamic @event);
+}
+
+public class Logger : Handler
+{
+    public int lines = 0;
+
+    public override string handle(dynamic @event)
+    {
+        this.lines++;
+        if (@event is string)
+        {
+            return "log: " + @event;
+        }
+        if (@event is int)
+        {
+            return "log: reading " + @event;
+        }
+        return "log: alert " + ((Alert)@event).text;
+    }
+}
+
+public class Thermostat : Handler
+{
+    public int target = 20;
+
+    public override string handle(dynamic @event)
+    {
+        if (@event is int)
+        {
+            int diff = @event - this.target;
+            return diff > 0 ? "cool by " + diff : diff < 0 ? "heat by " + -diff : "steady";
+        }
+        if (object.Equals(@event, "reset"))
+        {
+            this.target = 20;
+            return "target reset";
+        }
+        return "ignored";
+    }
+}
+
+public class Pager : Handler
+{
+    public int pages = 0;
+
+    public override string handle(dynamic @event)
+    {
+        if (@event is Alert && ((Alert)@event).level > 2)
+        {
+            this.pages++;
+            return "page #" + this.pages + ": " + ((Alert)@event).text;
+        }
+        return "quiet";
+    }
+}
+
+public class Subscription
+{
+    public Handler handler;
+    public Subscription next;
+
+    public Subscription(Handler handler, Subscription next)
+    {
+        this.handler = handler;
+        this.next = next;
+    }
+}
+
+public class Bus
+{
+    public Subscription subs = null;
+    public int published = 0;
+
+    public void subscribe(Handler h)
+    {
+        this.subs = new Subscription(h, this.subs);
+    }
+
+    public void publish(dynamic @event)
+    {
+        this.published++;
+        for (Subscription s = this.subs; s != null; s = s.next)
+        {
+            Console.WriteLine("  " + s.handler.handle(@event));
+        }
+    }
+}

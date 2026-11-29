@@ -1,0 +1,48 @@
+using System;
+
+public class Prog
+{
+    public static dynamic build(int n)
+    {
+        if (n == 0)
+        {
+            return null;
+        }
+        return new Node(n, build(n - 1));
+    }
+
+    public static int total(dynamic list)
+    {
+        if (list == null)
+        {
+            return 0;
+        }
+        return ((Node)list).value + total(((Node)list).next);
+    }
+
+    public static string render(dynamic list)
+    {
+        return list == null ? "." : ((Node)list).value + ">" + render(((Node)list).next);
+    }
+
+    public static void run()
+    {
+        dynamic list = build(4);
+        Console.WriteLine(total(list));
+        Console.WriteLine(render(list));
+        Console.WriteLine(render(build(0)));
+        Console.WriteLine(total(build(10)));
+    }
+}
+
+public class Node
+{
+    public int value;
+    public dynamic next;
+
+    public Node(int value, dynamic next)
+    {
+        this.value = value;
+        this.next = next;
+    }
+}

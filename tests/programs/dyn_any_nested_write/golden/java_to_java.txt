@@ -1,0 +1,25 @@
+public class Prog {
+    public static void run() {
+        Outer o = new Outer();
+        o.inner.value = 5;
+        o.inner.value += 3;
+        o.inner.name = o.inner.name + "ner";
+        o.count = o.inner.value * 2;
+        System.out.println(o.inner.value);
+        System.out.println(o.inner.name);
+        System.out.println(o.count);
+        Inner other = o.inner;
+        other.value = 100;
+        System.out.println(o.inner.value + o.count);
+    }
+}
+
+class Inner {
+    public int value = 1;
+    public String name = "in";
+}
+
+class Outer {
+    public Inner inner = new Inner();
+    public int count = 0;
+}

@@ -1,4 +1,11 @@
+export function measure(v: any): string {
+    if (typeof v === "string") {
+        return "text " + v;
+    }
+    return "doubled " + v * 2;
+}
+
 export function run(): void {
-    console.log("text abc");
-    console.log("doubled " + 8 * 2);
+    console.log(measure("abc"));
+    console.log(measure(8));
 }

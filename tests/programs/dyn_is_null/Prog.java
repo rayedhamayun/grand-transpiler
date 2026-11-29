@@ -1,6 +1,12 @@
 public class Prog {
     public static void run() {
-        System.out.println("empty");
-        System.out.println(3 + 1);
+        Object x = null;
+        if (x == null) {
+            System.out.println("empty");
+        }
+        x = 3;
+        if (x != null) {
+            System.out.println((Integer) x + 1);
+        }
     }
 }

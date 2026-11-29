@@ -1,0 +1,90 @@
+public class Prog {
+    public static void run() {
+        final SqOrTri a = Shapes.make("sq", 3);
+        final SqOrTri b = Shapes.make("tri", 4);
+        System.out.println((a.isSq() ? a.asSq().kind() : a.asTri().kind()) + " " + (a.isSq() ? a.asSq().area() : a.asTri().area()));
+        System.out.println((b.isSq() ? b.asSq().kind() : b.asTri().kind()) + " " + (b.isSq() ? b.asSq().area() : b.asTri().area()));
+        final SqOrTri temp = Shapes.make("sq", 2);
+        final SqOrTri temp_2 = Shapes.make("tri", 2);
+        System.out.println((temp.isSq() ? temp.asSq().area() : temp.asTri().area()) + (temp_2.isSq() ? temp_2.asSq().area() : temp_2.asTri().area()));
+    }
+}
+
+class Sq {
+    public int side;
+
+    public Sq(int side) {
+        this.side = side;
+    }
+
+    public int area() {
+        return this.side * this.side;
+    }
+
+    public String kind() {
+        return "square";
+    }
+}
+
+class Tri {
+    public int w;
+    public int height;
+
+    public Tri(int w, int height) {
+        this.w = w;
+        this.height = height;
+    }
+
+    public int area() {
+        return this.w * this.height / 2;
+    }
+
+    public String kind() {
+        return "triangle";
+    }
+}
+
+class Shapes {
+    public static SqOrTri make(String kind, int n) {
+        if (kind.equals("sq")) {
+            return SqOrTri.ofSq(new Sq(n));
+        }
+        return SqOrTri.ofTri(new Tri(n, n * 2));
+    }
+}
+
+class SqOrTri {
+    private int tag;
+    private Sq sqValue;
+    private Tri triValue;
+
+    public static SqOrTri ofSq(Sq value) {
+        final SqOrTri result = new SqOrTri();
+        result.tag = 0;
+        result.sqValue = value;
+        return result;
+    }
+
+    public static SqOrTri ofTri(Tri value) {
+        final SqOrTri result = new SqOrTri();
+        result.tag = 1;
+        result.triValue = value;
+        return result;
+    }
+
+    public boolean isSq() {
+        return this.tag == 0;
+    }
+
+    public boolean isTri() {
+        return this.tag == 1;
+    }
+
+    public Sq asSq() {
+        return this.sqValue;
+    }
+
+    public Tri asTri() {
+        return this.triValue;
+    }
+}

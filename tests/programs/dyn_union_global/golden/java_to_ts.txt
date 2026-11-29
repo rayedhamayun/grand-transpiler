@@ -1,4 +1,8 @@
-export let status = "0";
+export let status: any = 0;
+
+export function setStatus(value: any): void {
+    status = value;
+}
 
 export function describe(): string {
     return "status " + status;
@@ -6,8 +10,8 @@ export function describe(): string {
 
 export function run(): void {
     console.log(describe());
-    status = "ready";
+    setStatus("ready");
     console.log(describe());
-    status = "" + 3;
+    setStatus(3);
     console.log(describe());
 }

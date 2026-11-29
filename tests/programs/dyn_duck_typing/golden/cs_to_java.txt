@@ -1,19 +1,11 @@
 public class Prog {
     public static void run() {
         ParrotOrRobot thing = ParrotOrRobot.ofRobot(new Robot());
-        System.out.println((thing.isParrot() ? thing.asParrot().name() : thing.asRobot().name()) + " " + (thing.isParrot() ? thing.asParrot().power : thing.asRobot().power));
-        if (thing.isParrot()) {
-            thing.asParrot().greet("ann");
-        } else {
-            thing.asRobot().greet("ann");
-        }
+        System.out.println(thing.asRobot().name() + " " + thing.asRobot().power);
+        thing.asRobot().greet("ann");
         thing = ParrotOrRobot.ofParrot(new Parrot());
-        System.out.println((thing.isParrot() ? thing.asParrot().name() : thing.asRobot().name()) + " " + (thing.isParrot() ? thing.asParrot().power : thing.asRobot().power));
-        if (thing.isParrot()) {
-            thing.asParrot().greet("bob");
-        } else {
-            thing.asRobot().greet("bob");
-        }
+        System.out.println(thing.asParrot().name() + " " + thing.asParrot().power);
+        thing.asParrot().greet("bob");
     }
 }
 

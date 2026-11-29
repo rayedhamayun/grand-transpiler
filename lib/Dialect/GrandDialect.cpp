@@ -162,10 +162,22 @@ bool ClassOp::isSubclassOf(ClassOp other) {
 llvm::SmallVector<ClassOp> grand::classesBaseFirst(ModuleOp module) {
   llvm::SmallVector<ClassOp> out;
   llvm::SmallPtrSet<Operation *, 8> placed;
+  llvm::SmallPtrSet<Operation *, 8> placing;
   std::function<void(ClassOp, unsigned)> place = [&](ClassOp cls, unsigned depth) {
-    if (!cls || placed.contains(cls) || depth > 1000)
+    if (!cls || placed.contains(cls) || !placing.insert(cls).second || depth > 1000)
       return;
     place(cls.getBaseClass(), depth + 1);
+    // Classes that the initialisers of static fields use: they run when the
+    // class is defined in TypeScript.
+    for (GlobalOp global : cls.getMembers().front().getOps<GlobalOp>())
+      global.walk([&](Operation *op) {
+        if (auto made = dyn_cast<NewOp>(op))
+          place(lookupClass(cls, made.getType()), depth + 1);
+        else if (auto call = dyn_cast<CallOp>(op); call && !call.getCallee().getNestedReferences().empty())
+          place(dyn_cast_or_null<ClassOp>(
+                    SymbolTable::lookupSymbolIn(module, call.getCallee().getRootReference())),
+                depth + 1);
+      });
     if (placed.insert(cls).second)
       out.push_back(cls);
   };
@@ -542,6 +554,15 @@ LogicalResult DynFieldRefOp::verify() {
 LogicalResult UnionWrapOp::verify() {
   if (!getType().contains(getValue().getType()))
     return emitOpError("operand type is not an alternative of ") << getType();
+  return success();
+}
+
+LogicalResult UnionWidenOp::verify() {
+  SmallVector<Type> expected(getValue().getType().getAlternatives());
+  expected.push_back(NullType::get(getContext()));
+  if (getValue().getType().contains(NullType::get(getContext())) ||
+      getType() != UnionType::get(getContext(), expected))
+    return emitOpError("result must be the operand's union with null added");
   return success();
 }
 

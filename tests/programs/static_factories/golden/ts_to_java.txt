@@ -1,0 +1,52 @@
+public class Prog {
+    public static void run() {
+        final Ticket a = Ticket.regular();
+        final Ticket b = Ticket.vip();
+        final Ticket c = Ticket.regular();
+        System.out.println(a.label() + " " + b.label() + " " + c.label() + " issued " + Ticket.issued);
+        final Counter x = new Counter().hit().hit();
+        final Counter y = new Counter().hit();
+        y.hit().hit();
+        System.out.println(x.count + " " + y.count + " " + Counter.total);
+        Counter.total = 100;
+        x.hit();
+        System.out.println(Counter.total + " " + Ticket.nextId);
+    }
+}
+
+class Ticket {
+    public int id;
+    public String kind;
+    public static int nextId = 1;
+    public static int issued = 0;
+
+    private Ticket(String kind) {
+        this.id = Ticket.nextId;
+        Ticket.nextId += kind.equals("vip") ? 10 : 1;
+        Ticket.issued++;
+        this.kind = kind;
+    }
+
+    public static Ticket regular() {
+        return new Ticket("regular");
+    }
+
+    public static Ticket vip() {
+        return new Ticket("vip");
+    }
+
+    public String label() {
+        return this.kind + "#" + this.id;
+    }
+}
+
+class Counter {
+    public int count = 0;
+    public static int total = 0;
+
+    public Counter hit() {
+        this.count++;
+        Counter.total++;
+        return this;
+    }
+}

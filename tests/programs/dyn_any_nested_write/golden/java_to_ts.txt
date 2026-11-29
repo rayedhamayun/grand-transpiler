@@ -1,0 +1,23 @@
+export class Inner {
+    value: number = 1;
+    name: string = "in";
+}
+
+export class Outer {
+    inner: Inner = new Inner();
+    count: number = 0;
+}
+
+export function run(): void {
+    const o: any = new Outer();
+    (o as Outer).inner.value = 5;
+    (o as Outer).inner.value += 3;
+    (o as Outer).inner.name = (o as Outer).inner.name + "ner";
+    (o as Outer).count = (o as Outer).inner.value * 2;
+    console.log((o as Outer).inner.value);
+    console.log((o as Outer).inner.name);
+    console.log((o as Outer).count);
+    const other: any = (o as Outer).inner;
+    (other as Inner).value = 100;
+    console.log((o as Outer).inner.value + (o as Outer).count);
+}

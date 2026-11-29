@@ -1,0 +1,18 @@
+export function check(v: any): string {
+    let out_ = "";
+    out_ = out_ + (typeof v === "string" && v === "3" ? "S" : "-");
+    out_ = out_ + (typeof v === "number" && v === 3 ? "N" : "-");
+    out_ = out_ + (!(typeof v === "string") || v !== "x" ? "!x" : "x");
+    return out_;
+}
+
+export function run(): void {
+    let v: any = 3;
+    console.log(check(v));
+    v = "3";
+    console.log(check(v));
+    v = "x";
+    console.log(check(v));
+    v = 4;
+    console.log(check(v));
+}

@@ -5,9 +5,8 @@ public class Prog {
             System.out.println("empty");
         }
         x = NullableInt.ofInt(3);
-        if (!(x == null)) {
-            final NullableInt temp = x == null ? null : NullableInt.ofInt(x.asInt() + 1);
-            System.out.println(temp == null ? "" : String.valueOf(temp.asInt()));
+        if (!false) {
+            System.out.println(x.asInt() + 1);
         }
     }
 }

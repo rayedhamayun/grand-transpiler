@@ -1,0 +1,12 @@
+public class Prog {
+    public static void run() {
+        final int n = 1234;
+        final String a = "" + n;
+        final String b = n + "";
+        final String c = n + 1 + "!";
+        final String d = "!" + n + 1;
+        System.out.println(a + " " + b + " " + c + " " + d);
+        System.out.println(a.length() + b.length() + c.length() + d.length());
+        System.out.println(a.equals(b) ? "equal" : "different");
+    }
+}

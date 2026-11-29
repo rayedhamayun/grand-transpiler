@@ -1,0 +1,165 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Hero hero = new Hero();
+        Game game = new Game(hero);
+        game.add(new Goblin("grub", 8, 2));
+        game.add(new Goblin("snag", 6, 3));
+        Chest chest = new Chest(30);
+        game.add(chest);
+        while (hero.alive() && !chest.opened && game.turn < 12)
+        {
+            game.step();
+        }
+        Console.WriteLine("hero " + hero.hp + " hp, " + hero.gold + " gold after " + game.turn + " turns");
+    }
+}
+
+public abstract class Entity
+{
+    public abstract bool alive();
+
+    public abstract string tick(Game game);
+}
+
+public class Hero : Entity
+{
+    public string name = "hero";
+    public int hp = 20;
+    public int attack = 5;
+    public int gold = 0;
+
+    public override bool alive()
+    {
+        return this.hp > 0;
+    }
+
+    public override string tick(Game game)
+    {
+        for (EntityCell c = game.cells; c != null; c = c.next)
+        {
+            if (c.entity is Goblin && c.entity.alive())
+            {
+                Goblin g = (Goblin)c.entity;
+                g.hp -= this.attack;
+                return g.hp > 0 ? "hero hits " + g.name + " (" + g.hp + " left)" : "hero defeats " + g.name;
+            }
+        }
+        for (EntityCell c = game.cells; c != null; c = c.next)
+        {
+            if (c.entity is Chest && !((Chest)c.entity).opened)
+            {
+                Chest chest = (Chest)c.entity;
+                chest.opened = true;
+                this.gold += chest.gold;
+                return "hero opens the chest: " + chest.gold + " gold";
+            }
+        }
+        return "hero waits";
+    }
+}
+
+public class Goblin : Entity
+{
+    public string name;
+    public int hp;
+    public int damage;
+
+    public Goblin(string name, int hp, int damage)
+    {
+        this.name = name;
+        this.hp = hp;
+        this.damage = damage;
+    }
+
+    public override bool alive()
+    {
+        return this.hp > 0;
+    }
+
+    public override string tick(Game game)
+    {
+        Hero h = game.hero;
+        h.hp -= this.damage;
+        return this.name + " hits hero for " + this.damage + " (" + h.hp + " hp)";
+    }
+}
+
+public class Chest : Entity
+{
+    public int gold;
+    public bool opened = false;
+
+    public Chest(int gold)
+    {
+        this.gold = gold;
+    }
+
+    public override bool alive()
+    {
+        return !this.opened;
+    }
+
+    public override string tick(Game game)
+    {
+        return "";
+    }
+}
+
+public class EntityCell
+{
+    public Entity entity;
+    public EntityCell next = null;
+
+    public EntityCell(Entity entity)
+    {
+        this.entity = entity;
+    }
+}
+
+public class Game
+{
+    public Hero hero;
+    public EntityCell cells = null;
+    public EntityCell tail = null;
+    public int turn = 0;
+
+    public Game(Hero hero)
+    {
+        this.hero = hero;
+        this.add(hero);
+    }
+
+    public void add(Entity e)
+    {
+        EntityCell cell = new EntityCell(e);
+        if (this.tail == null)
+        {
+            this.cells = cell;
+        }
+        else
+        {
+            this.tail.next = cell;
+        }
+        this.tail = cell;
+    }
+
+    public void step()
+    {
+        this.turn++;
+        for (EntityCell c = this.cells; c != null; c = c.next)
+        {
+            if (c.entity.alive() && this.hero.alive())
+            {
+                string msg = c.entity.tick(this);
+                if (msg != "")
+                {
+                    Console.WriteLine("t" + this.turn + " " + msg);
+                }
+            }
+        }
+    }
+}

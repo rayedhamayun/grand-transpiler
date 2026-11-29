@@ -1,0 +1,61 @@
+export class Sq {
+    side: number = 0;
+
+    constructor(side: number) {
+        this.side = side;
+    }
+
+    area(): number {
+        return this.side * this.side;
+    }
+
+    kind(): string {
+        return "square";
+    }
+}
+
+export class Tri {
+    w: number = 0;
+    height: number = 0;
+
+    constructor(w: number, height: number) {
+        this.w = w;
+        this.height = height;
+    }
+
+    area(): number {
+        return Math.trunc(this.w * this.height / 2);
+    }
+
+    kind(): string {
+        return "triangle";
+    }
+}
+
+export class Shapes {
+    static make(kind: string, n: number): any {
+        if (kind === "sq") {
+            return new Sq(n);
+        }
+        return new Tri(n, n * 2);
+    }
+}
+
+export function describe(s: any): string {
+    if (s instanceof Sq) {
+        return (s as Sq).kind() + " " + (s as Sq).area();
+    }
+    return (s as Tri).kind() + " " + (s as Tri).area();
+}
+
+export function area(s: any): number {
+    return s instanceof Sq ? (s as Sq).area() : (s as Tri).area();
+}
+
+export function run(): void {
+    const a: any = Shapes.make("sq", 3);
+    const b: any = Shapes.make("tri", 4);
+    console.log(describe(a));
+    console.log(describe(b));
+    console.log(area(Shapes.make("sq", 2)) + area(Shapes.make("tri", 2)));
+}

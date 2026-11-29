@@ -1,0 +1,47 @@
+export abstract class Shape {
+    abstract area(): number;
+
+    report(): string {
+        return "area " + this.area();
+    }
+}
+
+export class Rect extends Shape {
+    w: number = 0;
+    h: number = 0;
+
+    constructor(w: number, h: number) {
+        super();
+        this.w = w;
+        this.h = h;
+    }
+
+    override area(): number {
+        return this.w * this.h;
+    }
+}
+
+export class Dot extends Shape {
+    constructor() {
+        super();
+    }
+
+    override area(): number {
+        return 0;
+    }
+}
+
+export function create(kind: string): any {
+    if (kind === "rect") {
+        return new Rect(3, 4);
+    }
+    return new Dot();
+}
+
+export function run(): void {
+    const a: any = create("rect");
+    const b: any = create("dot");
+    console.log((a as Shape).report());
+    console.log((b as Shape).report());
+    console.log((a as Shape).area() + (b as Shape).area());
+}

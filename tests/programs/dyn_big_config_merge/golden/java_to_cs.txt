@@ -1,0 +1,161 @@
+using System;
+
+public class Prog
+{
+    public static dynamic lookup(dynamic v, Path path)
+    {
+        if (path == null)
+        {
+            return v;
+        }
+        if (!(v is Section))
+        {
+            return null;
+        }
+        Setting found = ((Section)v).find(path.key);
+        if (found == null)
+        {
+            return null;
+        }
+        return lookup(found.value, path.next);
+    }
+
+    public static dynamic getOr(dynamic v, Path path, dynamic fallback)
+    {
+        dynamic found = lookup(v, path);
+        return found == null ? fallback : found;
+    }
+
+    public static Section merge(Section @base, Section over)
+    {
+        Section result = new Section();
+        for (Setting s = @base.first; s != null; s = s.next)
+        {
+            result.put(s.key, s.value);
+        }
+        for (Setting o = over.first; o != null; o = o.next)
+        {
+            Setting existing = result.find(o.key);
+            if (existing != null && existing.value is Section && o.value is Section)
+            {
+                existing.value = merge((Section)existing.value, (Section)o.value);
+            }
+            else
+            {
+                result.put(o.key, o.value);
+            }
+        }
+        return result;
+    }
+
+    public static int dump(Section section, string indent)
+    {
+        int lines = 0;
+        for (Setting s = section.first; s != null; s = s.next)
+        {
+            if (s.value is Section)
+            {
+                Console.WriteLine(indent + s.key + ":");
+                lines += 1 + dump((Section)s.value, indent + "  ");
+            }
+            else
+            {
+                Console.WriteLine(indent + s.key + " = " + s.value);
+                lines++;
+            }
+        }
+        return lines;
+    }
+
+    public static string show(dynamic v)
+    {
+        return v is Section ? "[section]" : "" + v;
+    }
+
+    public static Path path2(string a, string b)
+    {
+        return new Path(a, new Path(b, null));
+    }
+
+    public static void run()
+    {
+        Section @base = new Section().put("name", "app").put("server", new Section().put("host", "localhost").put("port", 80)).put("debug", 0);
+        Section over = new Section().put("server", new Section().put("port", 8080).put("tls", "on")).put("debug", 1).put("extra", new Section().put("mode", "fast"));
+        Section merged = merge(@base, over);
+        Console.WriteLine(dump(merged, "") + " lines");
+        Console.WriteLine(getOr(merged, path2("server", "port"), -1) + 1);
+        Console.WriteLine(show(getOr(merged, path2("server", "missing"), "n/a")));
+        Console.WriteLine(getOr(merged, new Path("debug", null), 0) + 10);
+        Console.WriteLine(show(getOr(merged, path2("name", "x"), "not a section")));
+        Console.WriteLine(show(getOr(@base, path2("server", "port"), -1)) + " " + merged.count + " " + @base.count);
+    }
+}
+
+public class Setting
+{
+    public string key;
+    public dynamic value;
+    public Setting next = null;
+
+    public Setting(string key, dynamic value)
+    {
+        this.key = key;
+        this.value = value;
+    }
+}
+
+public class Section
+{
+    public Setting first = null;
+    public int count = 0;
+
+    public Setting find(string key)
+    {
+        for (Setting s = this.first; s != null; s = s.next)
+        {
+            if (s.key == key)
+            {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    public Section put(string key, dynamic value)
+    {
+        Setting found = this.find(key);
+        if (found != null)
+        {
+            found.value = value;
+            return this;
+        }
+        Setting setting = new Setting(key, value);
+        if (this.first == null)
+        {
+            this.first = setting;
+        }
+        else
+        {
+            Setting last = this.first;
+            while (last.next != null)
+            {
+                last = last.next;
+            }
+            last.next = setting;
+        }
+        this.count++;
+        return this;
+    }
+}
+
+public class Path
+{
+    public string key;
+    public Path next;
+
+    public Path(string key, Path next)
+    {
+        this.key = key;
+        this.next = next;
+    }
+}

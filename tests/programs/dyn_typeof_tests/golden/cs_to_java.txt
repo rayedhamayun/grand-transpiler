@@ -3,7 +3,7 @@ public class Prog {
         if (value.isInt()) {
             return "number " + (value.asInt() + 1);
         }
-        if (!value.isInt() && !value.isBool()) {
+        if (value.isString()) {
             return "string " + value.asString();
         }
         return "something else";

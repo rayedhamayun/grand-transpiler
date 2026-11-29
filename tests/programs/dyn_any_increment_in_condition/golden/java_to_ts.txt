@@ -1,0 +1,22 @@
+export function run(): void {
+    let i: any = 0;
+    let seen = "";
+    while (true) {
+        const before: number = i;
+        i = before + 1;
+        if (!(before < 3)) {
+            break;
+        }
+        seen = seen + i;
+    }
+    console.log(seen + " " + i);
+    let j: any = 5;
+    while (true) {
+        j = j - 1;
+        if (!(j > 1)) {
+            break;
+        }
+        seen = seen + "-" + j;
+    }
+    console.log(seen + " " + j);
+}

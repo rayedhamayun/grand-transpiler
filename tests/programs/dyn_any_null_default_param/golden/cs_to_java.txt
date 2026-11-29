@@ -1,0 +1,32 @@
+public class Prog {
+    public static int scaled(NullableInt x, NullableInt factor) {
+        if (x == null) {
+            x = NullableInt.ofInt(10);
+        }
+        if (factor == null) {
+            factor = NullableInt.ofInt(2);
+        }
+        return x.asInt() * factor.asInt();
+    }
+
+    public static void run() {
+        System.out.println(scaled(NullableInt.ofInt(3), NullableInt.ofInt(3)));
+        System.out.println(scaled(null, NullableInt.ofInt(3)));
+        System.out.println(scaled(NullableInt.ofInt(4), null));
+        System.out.println(scaled(null, null));
+    }
+}
+
+class NullableInt {
+    private int intValue;
+
+    public static NullableInt ofInt(int value) {
+        final NullableInt result = new NullableInt();
+        result.intValue = value;
+        return result;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+}

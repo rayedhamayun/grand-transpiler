@@ -1,0 +1,29 @@
+public class Prog {
+    public static void run() {
+        final Root root = new Root();
+        System.out.println(root.child().child().value);
+        final Branch branch = root.child();
+        branch.leaf.value = 7;
+        System.out.println(root.branch.leaf.value);
+    }
+}
+
+class Leaf {
+    public int value = 42;
+}
+
+class Branch {
+    public Leaf leaf = new Leaf();
+
+    public Leaf child() {
+        return this.leaf;
+    }
+}
+
+class Root {
+    public Branch branch = new Branch();
+
+    public Branch child() {
+        return this.branch;
+    }
+}

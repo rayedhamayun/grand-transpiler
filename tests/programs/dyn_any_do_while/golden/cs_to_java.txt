@@ -1,0 +1,16 @@
+public class Prog {
+    public static void run() {
+        int n = 5;
+        String acc = "";
+        do {
+            acc = acc + n;
+            n = n - 1;
+        } while (n > 0);
+        System.out.println(acc);
+        int steps = 0;
+        do {
+            steps += 10;
+        } while (steps < 5);
+        System.out.println(steps + n);
+    }
+}

@@ -1,0 +1,161 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Sheet s = new Sheet();
+        s.set("a", 4);
+        s.set("b", 5);
+        s.set("c", new SumOf("a", "b"));
+        s.set("d", new Product("c", "c"));
+        s.set("title", "total");
+        s.set("e", new Join("title", "d", ": "));
+        s.set("f", new SumOf("title", "a"));
+        Console.WriteLine(s.show("a") + " " + s.show("b") + " " + s.show("c"));
+        Console.WriteLine(s.show("d") + " " + s.show("e") + " " + s.show("f"));
+        Console.WriteLine(s.show("missing") + " " + s.formulas() + " " + s.evaluations);
+        s.set("a", 10);
+        Console.WriteLine(s.show("c") + " " + s.show("d") + " " + s.show("e"));
+        s.set("b", "x");
+        s.set("d", 7);
+        Console.WriteLine(s.show("c") + " " + s.show("e") + " " + s.formulas());
+    }
+}
+
+public abstract class Formula
+{
+}
+
+public class SumOf : Formula
+{
+    public string a;
+    public string b;
+
+    public SumOf(string a, string b)
+    {
+        this.a = a;
+        this.b = b;
+    }
+}
+
+public class Product : Formula
+{
+    public string a;
+    public string b;
+
+    public Product(string a, string b)
+    {
+        this.a = a;
+        this.b = b;
+    }
+}
+
+public class Join : Formula
+{
+    public string a;
+    public string b;
+    public string sep;
+
+    public Join(string a, string b, string sep)
+    {
+        this.a = a;
+        this.b = b;
+        this.sep = sep;
+    }
+}
+
+public class Cell
+{
+    public string name;
+    public dynamic content;
+    public Cell next;
+
+    public Cell(string name, dynamic content, Cell next)
+    {
+        this.name = name;
+        this.content = content;
+        this.next = next;
+    }
+}
+
+public class Sheet
+{
+    public Cell first = null;
+    public int evaluations = 0;
+
+    public Cell find(string name)
+    {
+        for (Cell c = this.first; c != null; c = c.next)
+        {
+            if (c.name == name)
+            {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    public void set(string name, dynamic content)
+    {
+        Cell c = this.find(name);
+        if (c != null)
+        {
+            c.content = content;
+        }
+        else
+        {
+            this.first = new Cell(name, content, this.first);
+        }
+    }
+
+    public dynamic value(string name)
+    {
+        Cell c = this.find(name);
+        if (c == null)
+        {
+            return 0;
+        }
+        this.evaluations++;
+        dynamic v = c.content;
+        if (v is SumOf)
+        {
+            dynamic a = this.value(((SumOf)v).a);
+            dynamic b = this.value(((SumOf)v).b);
+            if (a is int && b is int)
+            {
+                return a + b;
+            }
+            return "" + a + b;
+        }
+        if (v is Product)
+        {
+            return this.value(((Product)v).a) * this.value(((Product)v).b);
+        }
+        if (v is Join)
+        {
+            Join j = (Join)v;
+            return "" + this.value(j.a) + j.sep + this.value(j.b);
+        }
+        return v;
+    }
+
+    public string show(string name)
+    {
+        dynamic v = this.value(name);
+        return name + "=" + (v is int ? "#" + v : "'" + v + "'");
+    }
+
+    public int formulas()
+    {
+        int n = 0;
+        for (Cell c = this.first; c != null; c = c.next)
+        {
+            if (c.content is Formula)
+            {
+                n++;
+            }
+        }
+        return n;
+    }
+}

@@ -1,0 +1,27 @@
+export class Point {
+    x: number = 0;
+    y: number = 0;
+
+    constructor(x: number, y: number) {
+        this.x = x;
+        this.y = y;
+    }
+
+    sum(): number {
+        return this.x + this.y;
+    }
+}
+
+export function shift(p: Point, by: number): Point {
+    return new Point(p.x + by, p.y + by);
+}
+
+export function run(): void {
+    let v: any = 3;
+    v = new Point(1, 2);
+    if (v instanceof Point) {
+        const typed: Point = (v as Point);
+        console.log(shift(typed, 10).sum());
+        console.log(shift((v as Point), 1).x);
+    }
+}

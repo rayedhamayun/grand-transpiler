@@ -1,0 +1,37 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Partner a = new Partner("ann");
+        Partner b = new Partner("bob");
+        Console.WriteLine(a.describe());
+        a.pair(b);
+        Console.WriteLine(a.describe());
+        Console.WriteLine(b.describe());
+        Console.WriteLine(a.other.other.other.name);
+    }
+}
+
+public class Partner
+{
+    public string name;
+    public dynamic other = null;
+
+    public Partner(string name)
+    {
+        this.name = name;
+    }
+
+    public void pair(dynamic p)
+    {
+        this.other = p;
+        p.other = this;
+    }
+
+    public string describe()
+    {
+        return this.name + " & " + (this.other == null ? (dynamic)"nobody" : this.other.name);
+    }
+}

@@ -1,0 +1,165 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Hero hero = new Hero();
+        Game game = new Game(hero);
+        game.add(new Goblin("grub", 8, 2));
+        game.add(new Goblin("snag", 6, 3));
+        Chest chest = new Chest(30);
+        game.add(chest);
+        while (hero.alive() && !chest.opened && game.turn < 12)
+        {
+            game.step();
+        }
+        Console.WriteLine("hero " + hero.hp + " hp, " + hero.gold + " gold after " + game.turn + " turns");
+    }
+}
+
+public class Hero
+{
+    public string name = "hero";
+    public int hp = 20;
+    public int attack = 5;
+    public int gold = 0;
+
+    public bool alive()
+    {
+        return this.hp > 0;
+    }
+
+    public string tick(Game game)
+    {
+        dynamic c = game.cells;
+        while (c != null)
+        {
+            dynamic e = c.entity;
+            if (e is Goblin && e.alive())
+            {
+                e.hp -= this.attack;
+                return e.hp > 0 ? "hero hits " + e.name + " (" + e.hp + " left)" : "hero defeats " + e.name;
+            }
+            c = c.next;
+        }
+        c = game.cells;
+        while (c != null)
+        {
+            dynamic e = c.entity;
+            if (e is Chest && !e.opened)
+            {
+                e.opened = true;
+                this.gold += e.gold;
+                return "hero opens the chest: " + e.gold + " gold";
+            }
+            c = c.next;
+        }
+        return "hero waits";
+    }
+}
+
+public class Goblin
+{
+    public string name;
+    public int hp;
+    public int damage;
+
+    public Goblin(string name, int hp, int damage)
+    {
+        this.name = name;
+        this.hp = hp;
+        this.damage = damage;
+    }
+
+    public bool alive()
+    {
+        return this.hp > 0;
+    }
+
+    public string tick(Game game)
+    {
+        Hero h = game.hero;
+        h.hp -= this.damage;
+        return this.name + " hits hero for " + this.damage + " (" + h.hp + " hp)";
+    }
+}
+
+public class Chest
+{
+    public int gold;
+    public bool opened = false;
+
+    public Chest(int gold)
+    {
+        this.gold = gold;
+    }
+
+    public bool alive()
+    {
+        return !this.opened;
+    }
+
+    public string tick(Game game)
+    {
+        return "";
+    }
+}
+
+public class EntityCell
+{
+    public dynamic entity;
+    public dynamic next = null;
+
+    public EntityCell(dynamic entity)
+    {
+        this.entity = entity;
+    }
+}
+
+public class Game
+{
+    public Hero hero;
+    public dynamic cells = null;
+    public dynamic tail = null;
+    public int turn = 0;
+
+    public Game(Hero hero)
+    {
+        this.hero = hero;
+        this.add(hero);
+    }
+
+    public void add(dynamic e)
+    {
+        EntityCell cell = new EntityCell(e);
+        if (this.tail == null)
+        {
+            this.cells = cell;
+        }
+        else
+        {
+            this.tail.next = cell;
+        }
+        this.tail = cell;
+    }
+
+    public void step()
+    {
+        this.turn++;
+        dynamic c = this.cells;
+        while (c != null)
+        {
+            dynamic e = c.entity;
+            if (e.alive() && this.hero.alive())
+            {
+                string msg = e.tick(this);
+                if (msg != "")
+                {
+                    Console.WriteLine("t" + this.turn + " " + msg);
+                }
+            }
+            c = c.next;
+        }
+    }
+}

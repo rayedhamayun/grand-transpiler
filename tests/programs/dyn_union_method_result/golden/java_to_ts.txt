@@ -1,10 +1,10 @@
 export class Parser {
-    parse(text: string): string {
+    parse(text: string): any {
         if (text === "one") {
-            return "1";
+            return 1;
         }
         if (text === "two") {
-            return "2";
+            return 2;
         }
         return text;
     }

@@ -125,7 +125,10 @@ These are reported as errors rather than translated:
 
 ## Dynamic values: TypeScript `any`, C# `dynamic`
 
-TypeScript `any` and C# `dynamic` become grand's `any` type. It is allowed on
+TypeScript `any`, C# `dynamic` and Java `Object` become grand's `any` type.
+Java code uses such a value as Java requires: `x instanceof Integer`, casts
+such as `(Integer) x`, `(String) x` or `(Object) x`, `x.equals(y)` and
+`x.toString()`. C# may write `(dynamic) x` and `(object) x`. It is allowed on
 variables, parameters, return types, fields and globals. A dynamic value can be:
 
 - used with `+ - * / %`, `< <= > >=` and `== != === !==`. `+` concatenates
@@ -133,7 +136,10 @@ variables, parameters, return types, fields and globals. A dynamic value can be:
 - printed, concatenated and interpolated.
 - read and written through a field (`x.f`), or used to call a method (`x.m()`).
 - used as a condition. In TypeScript this follows truthiness; in C# the value
-  must hold a bool.
+  must hold a bool. TypeScript's value-returning `a && b` and `a || b` work
+  when `a` is a variable or field: `left || 9` is `left` unless it is falsy.
+- measured with `s.length` (TypeScript) or `s.Length` (C#) when it holds a
+  string.
 - converted to a typed variable: `const n: number = x`, `int n = d`.
 - tested for a type: C# `x is int` and `x is C`, TypeScript `typeof x === "number"`
   and `x instanceof C`.
@@ -150,20 +156,47 @@ the type a dynamic value really holds is inferred from the whole program:
 | Several types, and sometimes `null` | A tagged class such as `IntOrString`, which may be `null` |
 | Only ever `null` | The empty class `Nothing`, always `null` |
 | Objects of unrelated classes, such as a `Robot` and a `Parrot` that both have `name()` | A tagged class such as `ParrotOrRobot`; a method call or field read branches on the class |
+| Objects and other values, such as a number, a string or a `Point` | A tagged class such as `IntOrStringOrPoint` |
+| Objects of classes with a common base, and other values | The base class stands for them: a `Dog`, a `Cat` or a number is `IntOrAnimal` |
+| Objects of unrelated classes in values that flow into each other, such as the fields and parameters of an expression tree | One tagged class for all of them: each union of classes takes the widest union of classes that holds it, so values pass between fields and parameters without being converted |
 | Nothing at all, such as a parameter of a function no code in the file calls | The type its uses imply: the class that has every method and field used on it, the type it is passed or assigned as, or `int` if it is used in arithmetic other than `+` |
 
 Operators keep the source language's meaning for `null`. In TypeScript, `null`
 prints as `null` and counts as 0 in arithmetic. In C#, it prints as nothing,
-makes arithmetic `null`, and makes comparisons false.
+makes arithmetic `null`, and makes comparisons false. A tagged class that may be
+`null` is only ever `null` as itself: wrapping a null object gives `null`, so
+`v === null` is `v == null`. A union and the same union with `null` share one
+class.
 
-A type test narrows the value where it guards: inside `if (typeof v ===
-"number") { ... }`, the then-arm of a ternary, the right side of `&&`, or the
-body of `while (typeof v === "number" && ...)`, reads of `v` hold a number
-(`v.asInt()`), and inside `if (pet instanceof Dog)` they are a `Dog`
-(`((Dog) pet)`). A failed test narrows too: the `else` branch of `!==`, the
-right side of `||`, and the code after `if (typeof v === "string") return ...;`
-know `v` is not a string, which narrows a union with one alternative left. The
-variable must not be assigned in between.
+An operator or member that only some of the types a value may hold support
+assumes it holds one of those, since the source program fails on the others:
+`a * b` on numbers or strings multiplies the numbers, and `x.next` on a
+string or a `Node` reads the `Node`'s field. A warning says where this
+happens.
+
+Type tests narrow a value, as TypeScript and C# do: inside `if (typeof v ===
+"number") { ... }` reads of `v` hold a number (`v.asInt()`), and inside
+`if (pet instanceof Dog)` they are a `Dog`. A value is narrowed by:
+
+- the branch a test guards: `if` and `else`, the arms of `?:`, the right side
+  of `&&` and `||`, and a `while` body. Tests combine through `&&`, `||` and
+  `!`, so `if (a instanceof Point && typeof b === "number")` narrows both.
+- an earlier `if (test) return ...;` for the code after it, and a `while (test)`
+  without `break` for the code after the loop.
+- failed tests adding up: in `if (v instanceof Point) ... else if (typeof v ===
+  "number") ... else ...`, the last branch knows `v` is neither, and a union
+  branches only on what is left.
+- the value just assigned, in straight-line code: after `v = "text"`, `v` is a
+  string.
+- comparisons with `null`: `x !== null` rules out `null`, and after
+  `if (x === null) { x = 10; }` the value is not `null`.
+- every concrete subclass of an abstract class being ruled out, which rules
+  out the abstract class.
+
+The value must be a local, a global, or a field reached from `this` or from
+such a location (`s.value`, as TypeScript narrows it), and must not be assigned
+between the test and the read, or anywhere in a loop around it. A read is cast
+to a derived class only when it uses a member the base class lacks.
 
 C# has no truthiness. TypeScript that tests a dynamic value with `if (x)` is
 therefore translated to C# through the same inference, rather than as
@@ -174,8 +207,10 @@ Reported as errors when the target lacks dynamic values:
 
 - A dynamic variable that is never given a value and whose uses imply no
   single type
-- A field assigned through a value that may hold unrelated classes
-- A field or method used on a value that may hold a number or string
+- A field assigned through a value that may hold unrelated classes that each
+  declare it
+- A field or method used on a value that holds no object
+- `length` used on a value that may hold a string or an object
 - `<`, `<=`, `>` or `>=` between a value that may hold a string and a number:
   TypeScript converts the string to a number at run time
 - An operator that no type the value may hold supports, such as `&` or `-` on
@@ -183,8 +218,9 @@ Reported as errors when the target lacks dynamic values:
 
 Not preserved:
 
-- Members of dynamic values are found by name. `s.length` on a TypeScript
-  string stays `.length` in C#, where it is `.Length`.
+- Members of dynamic values are found by name. `length` and `Length` are a
+  string's length in the other language, unless a class declares a member of
+  that name.
 - C# finds members of a `dynamic` value at run time, so it can only reach
   members that are public from the calling code.
 - C#'s `==` on two `dynamic` values throws when their run-time types have no
@@ -334,7 +370,7 @@ method that share a name (Java allows this, C# and TypeScript do not).
 | Java `protected` and package access | Both let other classes in the file use a member, so they translate as public |
 | C# property accessors | `{ get; private set; }` becomes a public field; only the compiler enforced the private setter |
 | Static initialisation order | TypeScript runs static initialisers when the class is defined; Java and C# run them before first use. Only visible if an initialiser has side effects |
-| Field initialisers and the base constructor | C# runs a derived class's field initialisers before the base constructor; Java and TypeScript run them after. Warned about when a base constructor calls a method |
+| Field initialisers and the base constructor | C# runs a derived class's field initialisers before the base constructor; Java and TypeScript run them after. Warned about when a base constructor calls a method. An initialiser that reads `this`, which C# forbids, becomes an assignment at the start of each C# constructor, where Java and TypeScript would run it |
 | TypeScript `as` | Unchecked in TypeScript, checked when translated. Casts into TypeScript go through a generated `checkedCast` helper, which throws like Java and C# |
 | Comments | Dropped |
 | Dynamic values translated to Java | Given the type inferred from their uses. See [Dynamic values](#dynamic-values-typescript-any-c-dynamic) |
@@ -352,15 +388,23 @@ ctest --preset default           # also runs the differential E2E suite
 
 - `tests/unit`: dialect verifiers, translation behaviour and diagnostics.
 - `tests/programs/<feature>`: one program in each language, plus the expected
-  output of every translation under `golden/`. After an intended output change,
+  output of every translation under `golden/`. `dyn_*` programs use dynamic
+  values; `big_*` and `dyn_big_*` are larger programs that do a real job, such
+  as an interpreter, a spreadsheet, a stack machine or a bank ledger. After an intended output change,
   run `grand_unit_tests` with `GRAND_UPDATE_GOLDEN=1` and review the diff.
-- `tests/e2e/run_e2e.py`: compiles and runs each source and each translation
-  through a driver, and compares stdout, including round trips. It needs
-  `javac`, `dotnet` (a .NET 8 SDK) and `node`, and it runs TypeScript with
-  Node's type stripping, so it does not type-check TypeScript output. Programs
-  run in parallel, `E2E_JOBS` at a time (one per CPU by default), and each
-  worker reuses its own restored C# projects. Name programs after the
-  directory to run only those:
+- `tests/e2e/run_e2e.py`: compiles and runs each source and each translation,
+  and compares what they print, including round trips back to the source
+  language. It needs `javac`, `dotnet` (a .NET 8 SDK) and `node`, and it runs
+  TypeScript with Node's type stripping, so it does not type-check TypeScript
+  output. The whole suite of about 240 programs takes under a minute because
+  everything is batched: translations go through `grandc --batch`; every Java
+  unit gets its own package and every C# unit its own namespace, so each
+  language compiles in a few large batches and runs in one process that records
+  each unit's output. A batch that fails to compile is built again without the
+  units the compiler's errors name, and those are compiled on their own, so
+  the failure is reported against its program without rebuilding the rest one
+  by one. `E2E_JOBS` sets how many processes
+  run at once (one per CPU by default). Name programs to run only those:
   `python tests/e2e/run_e2e.py build/tools/grandc/grandc tests/programs dyn_union_add`.
 
 `testing/` is the preferred runtime suite. From that folder, run:

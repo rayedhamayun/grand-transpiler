@@ -1,23 +1,34 @@
 public class Prog {
-    static String show(String value) {
+    static String show(Object value) {
         return "[" + value + "]";
     }
 
+    static Object bump(Object value) {
+        if (value instanceof Integer) {
+            return (Integer) value + 1;
+        }
+        return (String) value + 1;
+    }
+
     public static void run() {
-        int number = 41;
-        System.out.println(show("" + number));
-        number = number + 1;
-        System.out.println(number);
-        String text = "forty";
-        System.out.println(show(text));
-        text = text + 1;
-        System.out.println(text);
-        if (text.equals("forty1")) {
+        Object item = 41;
+        System.out.println(show(item));
+        item = bump(item);
+        System.out.println(item);
+        item = "forty";
+        System.out.println(show(item));
+        item = bump(item);
+        System.out.println(item);
+        if (item.equals("forty1")) {
             System.out.println("text now");
         }
 
-        String flag = "set";
-        if (!flag.equals("")) {
+        Object flag = 0;
+        if (flag instanceof Integer ? (Integer) flag != 0 : !((String) flag).equals("")) {
+            System.out.println("never");
+        }
+        flag = "set";
+        if (flag instanceof Integer ? (Integer) flag != 0 : !((String) flag).equals("")) {
             System.out.println("truthy " + flag);
         }
     }

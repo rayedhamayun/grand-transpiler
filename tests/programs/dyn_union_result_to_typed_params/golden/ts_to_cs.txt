@@ -1,0 +1,36 @@
+using System;
+
+public class Prog
+{
+    public static dynamic parse(int flag)
+    {
+        return flag > 0 ? (dynamic)(flag * 100) : (dynamic)"invalid";
+    }
+
+    public static string cents(int n)
+    {
+        return "$" + n / 100 + "." + (n % 100 < 10 ? "0" : "") + n % 100;
+    }
+
+    public static string shout(string s)
+    {
+        return s + "!";
+    }
+
+    public static string show(int flag)
+    {
+        dynamic r = parse(flag);
+        if (r is int)
+        {
+            return cents(r + 5);
+        }
+        return shout(r);
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(show(3));
+        Console.WriteLine(show(0));
+        Console.WriteLine(show(12));
+    }
+}

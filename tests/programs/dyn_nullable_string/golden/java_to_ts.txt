@@ -1,7 +1,7 @@
-export let nickname = "";
+export let nickname: any = null;
 
 export function greeting(): string {
-    return nickname === "" ? "hello stranger" : "hello " + nickname;
+    return nickname === null ? "hello stranger" : "hello " + nickname;
 }
 
 export function run(): void {

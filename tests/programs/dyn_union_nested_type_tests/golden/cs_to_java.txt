@@ -1,0 +1,129 @@
+public class Prog {
+    public static String combine(IntOrString a, IntOrStringOrPoint b) {
+        if (a.isInt()) {
+            if (b.isInt()) {
+                return "nn " + (a.asInt() + b.asInt());
+            }
+            if (b.isPoint()) {
+                return "np " + a.asInt() * b.asPoint().sum();
+            }
+            return "ns " + a.asInt() * 2 + b.asString();
+        } else {
+            if (b.isPoint()) {
+                return "sp " + a.asString() + b.asPoint().sum();
+            }
+            return "ss " + a.asString() + (b.isInt() ? String.valueOf(b.asInt()) : b.asString());
+        }
+    }
+
+    public static void run() {
+        System.out.println(combine(IntOrString.ofInt(1), IntOrStringOrPoint.ofInt(2)));
+        System.out.println(combine(IntOrString.ofInt(3), IntOrStringOrPoint.ofString("x")));
+        System.out.println(combine(IntOrString.ofString("t"), IntOrStringOrPoint.ofPoint(new Point(1, 6))));
+        System.out.println(combine(IntOrString.ofString("t"), IntOrStringOrPoint.ofString("u")));
+        System.out.println(combine(IntOrString.ofInt(4), IntOrStringOrPoint.ofPoint(new Point(2, 3))));
+        System.out.println(combine(IntOrString.ofInt(4), IntOrStringOrPoint.ofString("")).equals("ns 8") ? "match" : "differs");
+    }
+}
+
+class Point {
+    public int x;
+    public int y;
+
+    public Point(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum() {
+        return this.x + this.y;
+    }
+}
+
+class IntOrString {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+
+    public static IntOrString ofInt(int value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrString ofString(String value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+}
+
+class IntOrStringOrPoint {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+    private Point pointValue;
+
+    public static IntOrStringOrPoint ofInt(int value) {
+        final IntOrStringOrPoint result = new IntOrStringOrPoint();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrPoint ofString(String value) {
+        final IntOrStringOrPoint result = new IntOrStringOrPoint();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrPoint ofPoint(Point value) {
+        final IntOrStringOrPoint result = new IntOrStringOrPoint();
+        result.tag = 2;
+        result.pointValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public boolean isPoint() {
+        return this.tag == 2;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Point asPoint() {
+        return this.pointValue;
+    }
+}

@@ -1,6 +1,10 @@
 public class Prog {
     public static void run() {
-        System.out.println("it is null");
-        System.out.println("still null");
+        Object nothing = null;
+        if (nothing == null) {
+            System.out.println("it is null");
+        }
+        Object alias = nothing;
+        System.out.println(alias == null ? "still null" : "changed");
     }
 }

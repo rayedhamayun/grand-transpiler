@@ -1,0 +1,56 @@
+public class Prog {
+    public static String check(IntOrString v) {
+        String out_ = "";
+        out_ = out_ + (v.isString() && v.asString().equals("3") ? "S" : "-");
+        out_ = out_ + (v.isInt() && v.asInt() == 3 ? "N" : "-");
+        out_ = out_ + (!v.isString() || !v.asString().equals("x") ? "!x" : "x");
+        return out_;
+    }
+
+    public static void run() {
+        IntOrString v = IntOrString.ofInt(3);
+        System.out.println(check(IntOrString.ofInt(v.asInt())));
+        v = IntOrString.ofString("3");
+        System.out.println(check(IntOrString.ofString(v.asString())));
+        v = IntOrString.ofString("x");
+        System.out.println(check(IntOrString.ofString(v.asString())));
+        v = IntOrString.ofInt(4);
+        System.out.println(check(IntOrString.ofInt(v.asInt())));
+    }
+}
+
+class IntOrString {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+
+    public static IntOrString ofInt(int value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrString ofString(String value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+}

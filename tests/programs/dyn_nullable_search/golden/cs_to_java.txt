@@ -13,7 +13,7 @@ public class Prog {
         if (root == null) {
             System.out.println(target + " is not a square");
         } else {
-            System.out.println(target + " is " + (root == null ? "" : String.valueOf(root.asInt())) + " squared");
+            System.out.println(target + " is " + root.asInt() + " squared");
         }
     }
 

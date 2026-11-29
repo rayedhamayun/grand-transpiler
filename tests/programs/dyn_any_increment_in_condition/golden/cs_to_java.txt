@@ -1,0 +1,15 @@
+public class Prog {
+    public static void run() {
+        int i = 0;
+        String seen = "";
+        while (i++ < 3) {
+            seen = seen + i;
+        }
+        System.out.println(seen + " " + i);
+        int j = 5;
+        while (--j > 1) {
+            seen = seen + "-" + j;
+        }
+        System.out.println(seen + " " + j);
+    }
+}

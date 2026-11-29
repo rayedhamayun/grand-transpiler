@@ -15,7 +15,7 @@ public class Prog {
             if (v == null) {
                 System.out.println("none");
             } else {
-                System.out.println("got " + (v == null ? "null" : v.isInt() ? String.valueOf(v.asInt()) : v.asString()));
+                System.out.println("got " + (v.isInt() ? String.valueOf(v.asInt()) : v.asString()));
             }
         }
     }

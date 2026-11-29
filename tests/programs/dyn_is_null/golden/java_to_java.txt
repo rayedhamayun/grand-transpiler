@@ -1,6 +1,26 @@
 public class Prog {
     public static void run() {
-        System.out.println("empty");
-        System.out.println(3 + 1);
+        NullableInt x = null;
+        if (x == null) {
+            System.out.println("empty");
+        }
+        x = NullableInt.ofInt(3);
+        if (true) {
+            System.out.println(x.asInt() + 1);
+        }
+    }
+}
+
+class NullableInt {
+    private int intValue;
+
+    public static NullableInt ofInt(int value) {
+        final NullableInt result = new NullableInt();
+        result.intValue = value;
+        return result;
+    }
+
+    public int asInt() {
+        return this.intValue;
     }
 }

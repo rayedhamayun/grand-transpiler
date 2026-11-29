@@ -1,0 +1,24 @@
+public class Prog {
+    public static Sentence build(Sentence start) {
+        return start.add("hello").add("world");
+    }
+
+    public static void run() {
+        Sentence s = new Sentence();
+        Sentence r = build(s);
+        System.out.println(r.text);
+        System.out.println(build(r).text);
+        System.out.println(r.add("again").words);
+    }
+}
+
+class Sentence {
+    public String text = "";
+    public int words = 0;
+
+    public Sentence add(String w) {
+        this.text = this.text + (this.text.equals("") ? "" : " ") + w;
+        this.words++;
+        return this;
+    }
+}

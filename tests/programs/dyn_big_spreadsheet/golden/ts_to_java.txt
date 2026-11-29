@@ -1,0 +1,252 @@
+public class Prog {
+    public static void run() {
+        final Sheet s = new Sheet();
+        s.set("a", IntOrStringOrJoinOrProductOrSumOf.ofInt(4));
+        s.set("b", IntOrStringOrJoinOrProductOrSumOf.ofInt(5));
+        s.set("c", IntOrStringOrJoinOrProductOrSumOf.ofSumOf(new SumOf("a", "b")));
+        s.set("d", IntOrStringOrJoinOrProductOrSumOf.ofProduct(new Product("c", "c")));
+        s.set("title", IntOrStringOrJoinOrProductOrSumOf.ofString("total"));
+        s.set("e", IntOrStringOrJoinOrProductOrSumOf.ofJoin(new Join("title", "d", ": ")));
+        s.set("f", IntOrStringOrJoinOrProductOrSumOf.ofSumOf(new SumOf("title", "a")));
+        System.out.println(s.show("a") + " " + s.show("b") + " " + s.show("c"));
+        System.out.println(s.show("d") + " " + s.show("e") + " " + s.show("f"));
+        System.out.println(s.show("missing") + " " + s.formulas() + " " + s.evaluations);
+        s.set("a", IntOrStringOrJoinOrProductOrSumOf.ofInt(10));
+        System.out.println(s.show("c") + " " + s.show("d") + " " + s.show("e"));
+        s.set("b", IntOrStringOrJoinOrProductOrSumOf.ofString("x"));
+        s.set("d", IntOrStringOrJoinOrProductOrSumOf.ofInt(7));
+        System.out.println(s.show("c") + " " + s.show("e") + " " + s.formulas());
+    }
+}
+
+class SumOf {
+    public String a;
+    public String b;
+
+    public SumOf(String a, String b) {
+        this.a = a;
+        this.b = b;
+    }
+}
+
+class Product {
+    public String a;
+    public String b;
+
+    public Product(String a, String b) {
+        this.a = a;
+        this.b = b;
+    }
+}
+
+class Join {
+    public String a;
+    public String b;
+    public String sep;
+
+    public Join(String a, String b, String sep) {
+        this.a = a;
+        this.b = b;
+        this.sep = sep;
+    }
+}
+
+class Cell {
+    public String name;
+    public IntOrStringOrJoinOrProductOrSumOf content;
+    public Cell next;
+
+    public Cell(String name, IntOrStringOrJoinOrProductOrSumOf content, Cell next) {
+        this.name = name;
+        this.content = content;
+        this.next = next;
+    }
+}
+
+class Sheet {
+    public Cell first = null;
+    public int evaluations = 0;
+
+    public Cell find(String name) {
+        Cell c = this.first;
+        while (c != null) {
+            if (c.name.equals(name)) {
+                return c;
+            }
+            c = c.next;
+        }
+        return null;
+    }
+
+    public void set(String name, IntOrStringOrJoinOrProductOrSumOf content) {
+        final Cell c = this.find(name);
+        if (c != null) {
+            c.content = content;
+        } else {
+            this.first = new Cell(name, content, this.first);
+        }
+    }
+
+    public IntOrString value(String name) {
+        final Cell c = this.find(name);
+        if (c == null) {
+            return IntOrString.ofInt(0);
+        }
+        this.evaluations++;
+        final IntOrStringOrJoinOrProductOrSumOf v = c.content;
+        if (v.isSumOf()) {
+            final IntOrString temp = this.value(v.asSumOf().a);
+            final IntOrString temp_2 = this.value(v.asSumOf().b);
+            return temp.isInt() ? temp_2.isInt() ? IntOrString.ofInt(temp.asInt() + temp_2.asInt()) : IntOrString.ofString(temp.asInt() + temp_2.asString()) : temp_2.isInt() ? IntOrString.ofString(temp.asString() + temp_2.asInt()) : IntOrString.ofString(temp.asString() + temp_2.asString());
+        }
+        if (v.isProduct()) {
+            final IntOrString temp = this.value(v.asProduct().a);
+            final IntOrString temp_2 = this.value(v.asProduct().b);
+            return IntOrString.ofInt(temp.asInt() * temp_2.asInt());
+        }
+        if (v.isJoin()) {
+            final IntOrString temp = this.value(v.asJoin().a);
+            final IntOrString temp_2 = this.value(v.asJoin().b);
+            return IntOrString.ofString("" + (temp.isInt() ? String.valueOf(temp.asInt()) : temp.asString()) + v.asJoin().sep + (temp_2.isInt() ? String.valueOf(temp_2.asInt()) : temp_2.asString()));
+        }
+        return v.isInt() ? IntOrString.ofInt(v.asInt()) : IntOrString.ofString(v.asString());
+    }
+
+    public String show(String name) {
+        final IntOrString v = this.value(name);
+        return name + "=" + (v.isInt() ? "#" + v.asInt() : "'" + v.asString() + "'");
+    }
+
+    public int formulas() {
+        int n = 0;
+        Cell c = this.first;
+        while (c != null) {
+            final IntOrStringOrJoinOrProductOrSumOf v = c.content;
+            if (v.isSumOf() || v.isProduct() || v.isJoin()) {
+                n++;
+            }
+            c = c.next;
+        }
+        return n;
+    }
+}
+
+class IntOrStringOrJoinOrProductOrSumOf {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+    private Join joinValue;
+    private Product productValue;
+    private SumOf sumOfValue;
+
+    public static IntOrStringOrJoinOrProductOrSumOf ofInt(int value) {
+        final IntOrStringOrJoinOrProductOrSumOf result = new IntOrStringOrJoinOrProductOrSumOf();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrJoinOrProductOrSumOf ofString(String value) {
+        final IntOrStringOrJoinOrProductOrSumOf result = new IntOrStringOrJoinOrProductOrSumOf();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrJoinOrProductOrSumOf ofJoin(Join value) {
+        final IntOrStringOrJoinOrProductOrSumOf result = new IntOrStringOrJoinOrProductOrSumOf();
+        result.tag = 2;
+        result.joinValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrJoinOrProductOrSumOf ofProduct(Product value) {
+        final IntOrStringOrJoinOrProductOrSumOf result = new IntOrStringOrJoinOrProductOrSumOf();
+        result.tag = 3;
+        result.productValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrJoinOrProductOrSumOf ofSumOf(SumOf value) {
+        final IntOrStringOrJoinOrProductOrSumOf result = new IntOrStringOrJoinOrProductOrSumOf();
+        result.tag = 4;
+        result.sumOfValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public boolean isJoin() {
+        return this.tag == 2;
+    }
+
+    public boolean isProduct() {
+        return this.tag == 3;
+    }
+
+    public boolean isSumOf() {
+        return this.tag == 4;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Join asJoin() {
+        return this.joinValue;
+    }
+
+    public Product asProduct() {
+        return this.productValue;
+    }
+
+    public SumOf asSumOf() {
+        return this.sumOfValue;
+    }
+}
+
+class IntOrString {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+
+    public static IntOrString ofInt(int value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrString ofString(String value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+}

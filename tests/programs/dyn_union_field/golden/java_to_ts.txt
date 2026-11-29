@@ -1,7 +1,7 @@
 export class Cell {
-    content: string = "0";
+    content: any = 0;
 
-    put(value: string): void {
+    put(value: any): void {
         this.content = value;
     }
 
@@ -15,6 +15,6 @@ export function run(): void {
     console.log(cell.show());
     cell.put("text");
     console.log(cell.show());
-    cell.put("" + 42);
+    cell.put(42);
     console.log(cell.show());
 }

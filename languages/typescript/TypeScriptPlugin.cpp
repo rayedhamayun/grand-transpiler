@@ -55,6 +55,11 @@ protected:
     return "process.stdout.write(" + (isString ? text : "String(" + text + ")") + ")";
   }
 
+  Expr dynamicToClass(const Expr &value, const std::string &className) override {
+    std::string inner = value.precedence < kPrecUnary ? "(" + value.text + ")" : value.text;
+    return {"(" + inner + " as " + className + ")", kPrecPrimary};
+  }
+
   Expr stringLength(const Expr &value) override {
     std::string target = value.precedence < kPrecPostfix ? "(" + value.text + ")" : value.text;
     return {target + ".length", kPrecPostfix};

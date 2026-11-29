@@ -2,11 +2,11 @@ using System;
 
 public class Prog
 {
-    public static string nickname = "";
+    public static dynamic nickname = null;
 
     public static string greeting()
     {
-        return nickname == "" ? "hello stranger" : "hello " + nickname;
+        return nickname == null ? "hello stranger" : "hello " + nickname;
     }
 
     public static void run()

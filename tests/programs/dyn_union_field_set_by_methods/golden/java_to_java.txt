@@ -1,0 +1,104 @@
+public class Prog {
+    public static void run() {
+        Cell c = new Cell();
+        System.out.println(c.show());
+        c.setText("abc");
+        System.out.println(c.show());
+        c.setNumber(41);
+        System.out.println(c.show());
+        c.setPoint(2, 5);
+        System.out.println(c.show());
+    }
+}
+
+class Point {
+    public int x;
+    public int y;
+
+    public Point(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum() {
+        return this.x + this.y;
+    }
+}
+
+class Cell {
+    public IntOrStringOrPoint value = IntOrStringOrPoint.ofInt(0);
+
+    public void setText(String t) {
+        this.value = IntOrStringOrPoint.ofString(t);
+    }
+
+    public void setNumber(int n) {
+        this.value = IntOrStringOrPoint.ofInt(n);
+    }
+
+    public void setPoint(int x, int y) {
+        this.value = IntOrStringOrPoint.ofPoint(new Point(x, y));
+    }
+
+    public String show() {
+        if (this.value.isInt()) {
+            return "number " + (this.value.asInt() + 1);
+        }
+        if (this.value.isPoint()) {
+            return "point " + this.value.asPoint().sum();
+        }
+        return "text " + this.value.asString();
+    }
+}
+
+class IntOrStringOrPoint {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+    private Point pointValue;
+
+    public static IntOrStringOrPoint ofInt(int value) {
+        final IntOrStringOrPoint result = new IntOrStringOrPoint();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrPoint ofString(String value) {
+        final IntOrStringOrPoint result = new IntOrStringOrPoint();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrPoint ofPoint(Point value) {
+        final IntOrStringOrPoint result = new IntOrStringOrPoint();
+        result.tag = 2;
+        result.pointValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public boolean isPoint() {
+        return this.tag == 2;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Point asPoint() {
+        return this.pointValue;
+    }
+}

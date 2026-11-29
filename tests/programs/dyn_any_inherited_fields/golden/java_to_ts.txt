@@ -1,0 +1,32 @@
+export class Account {
+    owner: string = "";
+    balance: number = 0;
+
+    constructor(owner: string, balance: number) {
+        this.owner = owner;
+        this.balance = balance;
+    }
+}
+
+export class Savings extends Account {
+    rate: number = 0;
+
+    constructor(owner: string, balance: number, rate: number) {
+        super(owner, balance);
+        this.rate = rate;
+    }
+}
+
+export function yearly(a: any): string {
+    const s: Savings = (a as Savings);
+    return s.owner + " earns " + Math.trunc(s.balance * s.rate / 100);
+}
+
+export function run(): void {
+    const s: any = new Savings("ann", 2000, 5);
+    console.log(yearly(s));
+    (s as Savings).balance = (s as Savings).balance + 1000;
+    (s as Savings).rate++;
+    console.log(yearly(s));
+    console.log((s as Savings).owner.length + (s as Savings).rate);
+}

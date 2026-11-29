@@ -2,7 +2,7 @@ public class Prog {
     public static NullableInt best = null;
 
     public static void offer(int score) {
-        if (best == null || (best == null ? score > 0 : score > best.asInt())) {
+        if (best == null || score > best.asInt()) {
             best = NullableInt.ofInt(score);
         }
     }

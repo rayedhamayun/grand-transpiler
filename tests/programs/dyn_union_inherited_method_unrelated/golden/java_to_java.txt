@@ -1,0 +1,101 @@
+public class Prog {
+    public static String talk(AnimalOrRobot v) {
+        if (v.isRobot()) {
+            return v.asRobot().describe();
+        }
+        return v.asAnimal().describe();
+    }
+
+    public static void run() {
+        AnimalOrRobot v = AnimalOrRobot.ofAnimal(new Dog("rex"));
+        System.out.println(talk(AnimalOrRobot.ofAnimal((Dog) v.asAnimal())));
+        v = AnimalOrRobot.ofRobot(new Robot());
+        System.out.println(talk(AnimalOrRobot.ofRobot(v.asRobot())));
+        v = AnimalOrRobot.ofAnimal(new Cat("kit"));
+        System.out.println(talk(AnimalOrRobot.ofAnimal((Cat) v.asAnimal())));
+    }
+}
+
+abstract class Animal {
+    public String name;
+
+    public Animal(String name) {
+        this.name = name;
+    }
+
+    public abstract String sound();
+
+    public String describe() {
+        return this.name + " says " + this.sound();
+    }
+}
+
+class Dog extends Animal {
+    public Dog(String name) {
+        super(name);
+    }
+
+    @Override
+    public String sound() {
+        return "woof";
+    }
+
+    public String fetch() {
+        return this.name + " fetches";
+    }
+}
+
+class Cat extends Animal {
+    public int lives = 9;
+
+    public Cat(String name) {
+        super(name);
+    }
+
+    @Override
+    public String sound() {
+        return "meow";
+    }
+}
+
+class Robot {
+    public String describe() {
+        return "beep";
+    }
+}
+
+class AnimalOrRobot {
+    private int tag;
+    private Animal animalValue;
+    private Robot robotValue;
+
+    public static AnimalOrRobot ofAnimal(Animal value) {
+        final AnimalOrRobot result = new AnimalOrRobot();
+        result.tag = 0;
+        result.animalValue = value;
+        return result;
+    }
+
+    public static AnimalOrRobot ofRobot(Robot value) {
+        final AnimalOrRobot result = new AnimalOrRobot();
+        result.tag = 1;
+        result.robotValue = value;
+        return result;
+    }
+
+    public boolean isAnimal() {
+        return this.tag == 0;
+    }
+
+    public boolean isRobot() {
+        return this.tag == 1;
+    }
+
+    public Animal asAnimal() {
+        return this.animalValue;
+    }
+
+    public Robot asRobot() {
+        return this.robotValue;
+    }
+}

@@ -1,7 +1,58 @@
 public class Prog {
+    public static IntOrString pick(int n) {
+        if (n == 0) {
+            return null;
+        }
+        if (n == 1) {
+            return IntOrString.ofString("one");
+        }
+        return IntOrString.ofInt(n);
+    }
+
     public static void run() {
-        System.out.println("none");
-        System.out.println("got one");
-        System.out.println("got " + 2);
+        for (int i = 0; i < 3; i++) {
+            IntOrString v = pick(i);
+            if (v == null) {
+                System.out.println("none");
+            } else {
+                System.out.println("got " + (v.isInt() ? String.valueOf(v.asInt()) : v.asString()));
+            }
+        }
+    }
+}
+
+class IntOrString {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+
+    public static IntOrString ofInt(int value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrString ofString(String value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
     }
 }

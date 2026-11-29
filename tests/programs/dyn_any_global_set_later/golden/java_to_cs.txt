@@ -1,0 +1,41 @@
+using System;
+
+public class Prog
+{
+    public static dynamic current = null;
+
+    public static string volume()
+    {
+        return current == null ? "unset" : "volume " + ((Settings)current).volume;
+    }
+
+    public static void init()
+    {
+        if (current == null)
+        {
+            current = new Settings();
+        }
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(volume());
+        init();
+        Console.WriteLine(volume());
+        ((Settings)current).louder();
+        init();
+        Console.WriteLine(((Settings)current).louder());
+        Console.WriteLine(volume());
+    }
+}
+
+public class Settings
+{
+    public int volume = 5;
+
+    public int louder()
+    {
+        this.volume = this.volume + 1;
+        return this.volume;
+    }
+}

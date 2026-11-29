@@ -1,14 +1,14 @@
-export let answer = 0;
+export let answer: any = null;
 
 export function decide(yes: boolean): void {
-    answer = yes ? 1 : 2;
+    answer = yes;
 }
 
 export function show(): string {
-    if (answer === 0) {
+    if (answer === null) {
         return "undecided";
     }
-    return answer === 1 ? "yes" : "no";
+    return answer ? "yes" : "no";
 }
 
 export function run(): void {

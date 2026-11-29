@@ -1,0 +1,55 @@
+using System;
+
+public class Prog
+{
+    public static int depth(dynamic t)
+    {
+        if (t == null)
+        {
+            return 0;
+        }
+        int l = depth(((Tree)t).left);
+        int r = depth(((Tree)t).right);
+        return 1 + (l > r ? l : r);
+    }
+
+    public static int sum(dynamic t)
+    {
+        return t == null ? 0 : ((Tree)t).value + sum(((Tree)t).left) + sum(((Tree)t).right);
+    }
+
+    public static int leaves(dynamic t)
+    {
+        if (t == null)
+        {
+            return 0;
+        }
+        Tree tree = (Tree)t;
+        if (tree.left == null && tree.right == null)
+        {
+            return 1;
+        }
+        return leaves(tree.left) + leaves(tree.right);
+    }
+
+    public static void run()
+    {
+        Tree t = new Tree(1, new Tree(2, new Tree(4, null, null), null), new Tree(3, new Tree(5, null, new Tree(6, null, null)), new Tree(7, null, null)));
+        Console.WriteLine(depth(t) + " " + sum(t) + " " + leaves(t));
+        Console.WriteLine(depth(t.right) + " " + sum(t.left) + " " + leaves(null));
+    }
+}
+
+public class Tree
+{
+    public int value;
+    public dynamic left;
+    public dynamic right;
+
+    public Tree(int value, dynamic left, dynamic right)
+    {
+        this.value = value;
+        this.left = left;
+        this.right = right;
+    }
+}

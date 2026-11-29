@@ -1,0 +1,66 @@
+public class Prog {
+    public static IntOrString parse(int flag) {
+        if (flag > 0) {
+            return IntOrString.ofInt(flag * 100);
+        }
+        return IntOrString.ofString("invalid");
+    }
+
+    public static String cents(int n) {
+        return "$" + n / 100 + "." + (n % 100 < 10 ? "0" : "") + n % 100;
+    }
+
+    public static String shout(String s) {
+        return s + "!";
+    }
+
+    public static String show(int flag) {
+        IntOrString r = parse(flag);
+        if (r.isInt()) {
+            return cents(r.asInt() + 5);
+        }
+        return shout(r.asString());
+    }
+
+    public static void run() {
+        System.out.println(show(3));
+        System.out.println(show(0));
+        System.out.println(show(12));
+    }
+}
+
+class IntOrString {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+
+    public static IntOrString ofInt(int value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrString ofString(String value) {
+        final IntOrString result = new IntOrString();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+}

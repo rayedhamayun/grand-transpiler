@@ -9,23 +9,23 @@ public class Prog {
 
     public static void run() {
         IntOrString item = IntOrString.ofInt(41);
-        System.out.println(show(item));
-        item = bump(item);
+        System.out.println(show(IntOrString.ofInt(item.asInt())));
+        item = bump(IntOrString.ofInt(item.asInt()));
         System.out.println(item.isInt() ? String.valueOf(item.asInt()) : item.asString());
         item = IntOrString.ofString("forty");
-        System.out.println(show(item));
-        item = bump(item);
+        System.out.println(show(IntOrString.ofString(item.asString())));
+        item = bump(IntOrString.ofString(item.asString()));
         System.out.println(item.isInt() ? String.valueOf(item.asInt()) : item.asString());
         if (!item.isInt() && item.asString().equals("forty1")) {
             System.out.println("text now");
         }
         IntOrString flag = IntOrString.ofInt(0);
-        if (flag.isInt() ? flag.asInt() != 0 : !flag.asString().equals("")) {
+        if (flag.asInt() != 0) {
             System.out.println("never");
         }
         flag = IntOrString.ofString("set");
-        if (flag.isInt() ? flag.asInt() != 0 : !flag.asString().equals("")) {
-            System.out.println("truthy " + (flag.isInt() ? String.valueOf(flag.asInt()) : flag.asString()));
+        if (!flag.asString().equals("")) {
+            System.out.println("truthy " + flag.asString());
         }
     }
 }

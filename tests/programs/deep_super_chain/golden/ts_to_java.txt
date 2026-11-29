@@ -1,0 +1,68 @@
+public class Prog {
+    public static String quote(Vehicle v) {
+        return v.describe() + ": " + v.cost();
+    }
+
+    public static void run() {
+        System.out.println(quote(new Vehicle("cart", 2)));
+        System.out.println(quote(new Car("sedan", 4)));
+        System.out.println(quote(new SportsCar("roadster", true)));
+        System.out.println(quote(new SportsCar("coupe", false)));
+    }
+}
+
+class Vehicle {
+    protected int wheels;
+    protected String name;
+
+    public Vehicle(String name, int wheels) {
+        this.name = name;
+        this.wheels = wheels;
+    }
+
+    public String describe() {
+        return this.name + " on " + this.wheels + " wheels";
+    }
+
+    public int cost() {
+        return this.wheels * 100;
+    }
+}
+
+class Car extends Vehicle {
+    protected int doors;
+
+    public Car(String name, int doors) {
+        super(name, 4);
+        this.doors = doors;
+    }
+
+    @Override
+    public String describe() {
+        return super.describe() + ", " + this.doors + " doors";
+    }
+
+    @Override
+    public int cost() {
+        return super.cost() + this.doors * 50;
+    }
+}
+
+class SportsCar extends Car {
+    private boolean turbo;
+
+    public SportsCar(String name, boolean turbo) {
+        super(name, 2);
+        this.turbo = turbo;
+    }
+
+    @Override
+    public String describe() {
+        return super.describe() + (this.turbo ? ", turbo" : "");
+    }
+
+    @Override
+    public int cost() {
+        return super.cost() * 2 + (this.turbo ? 1000 : 0);
+    }
+}

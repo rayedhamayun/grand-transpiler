@@ -9,9 +9,11 @@ public class Prog
 
     public static void run()
     {
-        Console.WriteLine("start");
-        int n = 30;
+        dynamic v = "start";
+        Console.WriteLine(v);
+        v = 30;
+        int n = v;
         Console.WriteLine(half(n));
-        Console.WriteLine(half(30));
+        Console.WriteLine(half(v));
     }
 }

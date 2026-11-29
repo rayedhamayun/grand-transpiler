@@ -1,0 +1,168 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Bank bank = new Bank();
+        Account ann = bank.open("ann");
+        Account bob = bank.open("bob");
+        bank.open("cy");
+        bank.record(500, "ann").record(200, "bob").record(-50, "ann").record(-300, "bob");
+        bank.record(150, new Transfer(ann, bob)).record(900, new Transfer(bob, ann)).record(10, null);
+        bank.record(25, "dee").record(40, new Transfer(bob, bank.find("cy")));
+        bank.settle();
+        Console.WriteLine(bank.statement());
+        bank.record(-1000, "cy").record(5, null);
+        bank.settle();
+        Console.WriteLine(bank.statement());
+    }
+}
+
+public class Account
+{
+    public string id;
+    public int balance = 0;
+    public int changes = 0;
+    public Account next = null;
+
+    public Account(string id)
+    {
+        this.id = id;
+    }
+}
+
+public class Transfer
+{
+    public Account from;
+    public Account to;
+
+    public Transfer(Account from, Account to)
+    {
+        this.from = from;
+        this.to = to;
+    }
+}
+
+public class Txn
+{
+    public int amount;
+    public dynamic memo;
+    public Txn next = null;
+
+    public Txn(int amount, dynamic memo)
+    {
+        this.amount = amount;
+        this.memo = memo;
+    }
+}
+
+public class Bank
+{
+    public Account accounts = null;
+    public Txn first = null;
+    public Txn last = null;
+    public int rejected = 0;
+
+    public Account open(string id)
+    {
+        Account a = new Account(id);
+        a.next = this.accounts;
+        this.accounts = a;
+        return a;
+    }
+
+    public Account find(string id)
+    {
+        for (Account a = this.accounts; a != null; a = a.next)
+        {
+            if (a.id == id)
+            {
+                return a;
+            }
+        }
+        return null;
+    }
+
+    public Bank record(int amount, dynamic memo)
+    {
+        Txn t = new Txn(amount, memo);
+        if (this.last == null)
+        {
+            this.first = t;
+        }
+        else
+        {
+            this.last.next = t;
+        }
+        this.last = t;
+        return this;
+    }
+
+    public string apply(Txn t)
+    {
+        int amount = t.amount;
+        dynamic memo = t.memo;
+        if (memo == null)
+        {
+            int paid = 0;
+            for (Account a_2 = this.accounts; a_2 != null; a_2 = a_2.next)
+            {
+                int interest = a_2.balance * amount / 100;
+                a_2.balance += interest;
+                a_2.changes++;
+                paid += interest;
+            }
+            return "interest " + amount + "% paid " + paid;
+        }
+        if (memo is Transfer)
+        {
+            Transfer move = (Transfer)memo;
+            if (move.from.balance < amount)
+            {
+                this.rejected++;
+                return "rejected transfer of " + amount + " from " + move.from.id;
+            }
+            move.from.balance -= amount;
+            move.to.balance += amount;
+            move.from.changes++;
+            move.to.changes++;
+            return "moved " + amount + " " + move.from.id + "->" + move.to.id;
+        }
+        string id = memo;
+        Account a = this.find(id);
+        if (a == null)
+        {
+            this.rejected++;
+            return "no account " + id;
+        }
+        if (a.balance + amount < 0)
+        {
+            this.rejected++;
+            return "rejected withdrawal of " + -amount + " from " + id;
+        }
+        a.balance += amount;
+        a.changes++;
+        return (amount < 0 ? "withdrew " + -amount : "deposited " + amount) + " " + id;
+    }
+
+    public void settle()
+    {
+        for (Txn t = this.first; t != null; t = t.next)
+        {
+            Console.WriteLine(this.apply(t));
+        }
+        this.first = null;
+        this.last = null;
+    }
+
+    public string statement()
+    {
+        string @out = "";
+        for (Account a = this.accounts; a != null; a = a.next)
+        {
+            @out = @out + a.id + "=" + a.balance + "(" + a.changes + ") ";
+        }
+        return @out + "rejected " + this.rejected;
+    }
+}

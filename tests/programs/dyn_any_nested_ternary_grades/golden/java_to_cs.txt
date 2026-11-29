@@ -1,0 +1,38 @@
+using System;
+
+public class Prog
+{
+    public static dynamic grade(dynamic score)
+    {
+        int n = score;
+        if (n >= 90)
+        {
+            return "A";
+        }
+        if (n >= 80)
+        {
+            return "B";
+        }
+        if (n >= 70)
+        {
+            return "C";
+        }
+        if (n >= 0)
+        {
+            return "F";
+        }
+        return -1;
+    }
+
+    public static void run()
+    {
+        string line = "";
+        dynamic s = 95;
+        while (s > -20)
+        {
+            line = line + grade(s) + " ";
+            s = s - 12;
+        }
+        Console.WriteLine(line);
+    }
+}

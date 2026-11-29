@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <regex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -65,6 +67,42 @@ TEST(GoldenTest, AllTranslationsMatch) {
         ASSERT_TRUE(fs::exists(golden)) << "run with GRAND_UPDATE_GOLDEN=1 to create it";
         EXPECT_EQ(readFile(golden), result);
       }
+    }
+  }
+}
+
+// The three versions of a dynamic program are the same program: each declares
+// every function and method the TypeScript version declares, rather than
+// printing precomputed results. (Other programs may differ on purpose: Java
+// and C# overload `sum` where TypeScript needs `sum2` and `sum3`.)
+TEST(GoldenTest, VersionsKeepTheSameFunctions) {
+  // A line that declares a function, `function f(...)`, or a method,
+  // `static f(...): T {`.
+  const std::regex declaration(
+      R"(^\s*(?:export\s+)?(?:function\s+(\w+)|(?:(?:static|override|abstract)\s+)*(\w+)\s*\([^)]*\)\s*(?::\s*[\w|\s]+)?\{))");
+  for (const fs::path &program : programs()) {
+    if (program.filename().string().rfind("dyn", 0) != 0)
+      continue;
+    std::stringstream ts(readFile(program / "Prog.ts"));
+    std::set<std::string> names;
+    std::string line;
+    std::smatch match;
+    while (std::getline(ts, line)) {
+      if (!std::regex_search(line, match, declaration))
+        continue;
+      std::string name = match[1].matched ? match[1].str() : match[2].str();
+      if (name != "if" && name != "while" && name != "for" && name != "constructor" &&
+          name != "run" && name != "switch")
+        names.insert(name);
+    }
+    for (const char *extension : {"java", "cs"}) {
+      std::string other = readFile(program / (std::string("Prog.") + extension));
+      for (const std::string &name : names)
+        // C# writes method names in PascalCase.
+        EXPECT_TRUE(std::regex_search(
+            other, std::regex("\\b" + name + "\\s*\\(", std::regex::icase)))
+            << program.filename().string() << "/Prog." << extension << " has no '" << name
+            << "', which Prog.ts declares";
     }
   }
 }

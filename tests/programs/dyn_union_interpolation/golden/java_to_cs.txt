@@ -2,11 +2,18 @@ using System;
 
 public class Prog
 {
+    public static string label(dynamic value)
+    {
+        return "[" + value + "]";
+    }
+
     public static void run()
     {
-        Console.WriteLine("[" + 5 + "]");
-        Console.WriteLine("[five]");
-        Console.WriteLine("now " + 1);
-        Console.WriteLine("now one");
+        Console.WriteLine(label(5));
+        Console.WriteLine(label("five"));
+        dynamic mixed = 1;
+        Console.WriteLine("now " + mixed);
+        mixed = "one";
+        Console.WriteLine("now " + mixed);
     }
 }

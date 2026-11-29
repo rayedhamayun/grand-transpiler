@@ -4,9 +4,11 @@ public class Prog {
     }
 
     public static void run() {
-        System.out.println("start");
-        int n = 30;
+        Object v = "start";
+        System.out.println(v);
+        v = 30;
+        int n = (Integer) v;
         System.out.println(half(n));
-        System.out.println(half(30));
+        System.out.println(half((Integer) v));
     }
 }

@@ -1,0 +1,25 @@
+using System;
+
+public class Prog
+{
+    public static string check(dynamic v)
+    {
+        string out_ = "";
+        out_ = out_ + (v is string && object.Equals(v, "3") ? "S" : "-");
+        out_ = out_ + (v is int && object.Equals(v, 3) ? "N" : "-");
+        out_ = out_ + (!(v is string) || !object.Equals(v, "x") ? "!x" : "x");
+        return out_;
+    }
+
+    public static void run()
+    {
+        dynamic v = 3;
+        Console.WriteLine(check(v));
+        v = "3";
+        Console.WriteLine(check(v));
+        v = "x";
+        Console.WriteLine(check(v));
+        v = 4;
+        Console.WriteLine(check(v));
+    }
+}

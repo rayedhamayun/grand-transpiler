@@ -1,0 +1,64 @@
+public class Prog {
+    public static String same(IntOrPoint a, IntOrPoint b) {
+        return (a.isInt() ? b.isInt() && a.asInt() == b.asInt() : !b.isInt() && a.asPoint() == b.asPoint()) ? "same" : "different";
+    }
+
+    public static void run() {
+        final Point p = new Point(1, 1);
+        final Point q = new Point(1, 1);
+        System.out.println(same(IntOrPoint.ofPoint(p), IntOrPoint.ofPoint(p)));
+        System.out.println(same(IntOrPoint.ofPoint(p), IntOrPoint.ofPoint(q)));
+        System.out.println(same(IntOrPoint.ofPoint(p), IntOrPoint.ofInt(3)));
+        System.out.println(same(IntOrPoint.ofInt(3), IntOrPoint.ofInt(3)));
+    }
+}
+
+class Point {
+    public int x;
+    public int y;
+
+    public Point(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum() {
+        return this.x + this.y;
+    }
+}
+
+class IntOrPoint {
+    private int tag;
+    private int intValue;
+    private Point pointValue;
+
+    public static IntOrPoint ofInt(int value) {
+        final IntOrPoint result = new IntOrPoint();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrPoint ofPoint(Point value) {
+        final IntOrPoint result = new IntOrPoint();
+        result.tag = 1;
+        result.pointValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isPoint() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public Point asPoint() {
+        return this.pointValue;
+    }
+}

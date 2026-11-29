@@ -1,0 +1,185 @@
+public class Prog {
+    public static Command script() {
+        final Command words = new Command("look", new Command("take", new Command("n", new Command("take", new Command("e", null)))));
+        Command last = words;
+        while (last.next != null) {
+            last = last.next;
+        }
+        last.next = new Command("s", new Command("e", new Command("take", new Command("w", new Command("n", new Command("e", new Command("take", new Command("look", new Command("x", null)))))))));
+        return words;
+    }
+
+    public static void run() {
+        final Room hall = new Room("hall");
+        final Room library = new Room("library");
+        final Room vault = new Room("vault");
+        final Room garden = new Room("garden");
+        hall.north = library;
+        library.south = hall;
+        library.east = vault;
+        vault.west = library;
+        hall.east = garden;
+        garden.west = hall;
+        hall.item = IntOrStringOrKey.ofInt(10);
+        library.item = IntOrStringOrKey.ofString("the key is in the garden");
+        vault.item = IntOrStringOrKey.ofInt(100);
+        vault.locked = true;
+        garden.item = IntOrStringOrKey.ofKey(new Key("vault"));
+        final Player p = new Player(hall);
+        Command c = script();
+        while (c != null) {
+            final String result = c.text.equals("take") ? p.take() : c.text.equals("look") ? p.look() : p.move(c.text);
+            System.out.println("> " + c.text + ": " + result);
+            c = c.next;
+        }
+        System.out.println(p.gold + " gold, " + p.moves + " moves, notes " + p.notes);
+    }
+}
+
+class Key {
+    public String door;
+
+    public Key(String door) {
+        this.door = door;
+    }
+}
+
+class Room {
+    public String name;
+    public Room north = null;
+    public Room south = null;
+    public Room east = null;
+    public Room west = null;
+    public IntOrStringOrKey item = null;
+    public boolean locked = false;
+
+    public Room(String name) {
+        this.name = name;
+    }
+}
+
+class Player {
+    public Room room;
+    public int gold = 0;
+    public Key carrying = null;
+    public String notes = "";
+    public int moves = 0;
+
+    public Player(Room room) {
+        this.room = room;
+    }
+
+    public String move(String dir) {
+        Room next = null;
+        if (dir.equals("n")) {
+            next = this.room.north;
+        } else if (dir.equals("s")) {
+            next = this.room.south;
+        } else if (dir.equals("e")) {
+            next = this.room.east;
+        } else if (dir.equals("w")) {
+            next = this.room.west;
+        }
+        if (next == null) {
+            return "you can't go that way";
+        }
+        if (next.locked) {
+            if (this.carrying != null && this.carrying.door.equals(next.name)) {
+                next.locked = false;
+                this.carrying = null;
+            } else {
+                return "the " + next.name + " is locked";
+            }
+        }
+        this.room = next;
+        this.moves++;
+        return "you enter the " + next.name;
+    }
+
+    public String take() {
+        final IntOrStringOrKey it = this.room.item;
+        if (it == null) {
+            return "nothing here";
+        }
+        this.room.item = null;
+        if (it.isInt()) {
+            this.gold += it.asInt();
+            return "you pick up " + it.asInt() + " gold";
+        }
+        if (it.isString()) {
+            this.notes = this.notes + "[" + it.asString() + "]";
+            return "you read: " + it.asString();
+        }
+        this.carrying = it.asKey();
+        return "you take the key to the " + it.asKey().door;
+    }
+
+    public String look() {
+        return "you are in the " + this.room.name + " with " + this.gold + " gold" + (this.room.item == null ? "" : "; something is here");
+    }
+}
+
+class Command {
+    public String text;
+    public Command next;
+
+    public Command(String text, Command next) {
+        this.text = text;
+        this.next = next;
+    }
+}
+
+class IntOrStringOrKey {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+    private Key keyValue;
+
+    public static IntOrStringOrKey ofInt(int value) {
+        final IntOrStringOrKey result = new IntOrStringOrKey();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrKey ofString(String value) {
+        final IntOrStringOrKey result = new IntOrStringOrKey();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrKey ofKey(Key value) {
+        if (value == null) {
+            return null;
+        }
+        final IntOrStringOrKey result = new IntOrStringOrKey();
+        result.tag = 2;
+        result.keyValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public boolean isKey() {
+        return this.tag == 2;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Key asKey() {
+        return this.keyValue;
+    }
+}

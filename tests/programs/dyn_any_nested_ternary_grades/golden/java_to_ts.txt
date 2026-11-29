@@ -1,0 +1,26 @@
+export function grade(score: any): any {
+    const n: number = score;
+    if (n >= 90) {
+        return "A";
+    }
+    if (n >= 80) {
+        return "B";
+    }
+    if (n >= 70) {
+        return "C";
+    }
+    if (n >= 0) {
+        return "F";
+    }
+    return -1;
+}
+
+export function run(): void {
+    let line = "";
+    let s: any = 95;
+    while (s > -20) {
+        line = line + grade(s) + " ";
+        s = s - 12;
+    }
+    console.log(line);
+}

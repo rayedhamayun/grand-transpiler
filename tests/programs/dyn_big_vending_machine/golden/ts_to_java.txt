@@ -1,0 +1,181 @@
+public class Prog {
+    public static IntOrStringOrRefund input(int i) {
+        if (i == 0 || i == 1 || i == 7) {
+            return IntOrStringOrRefund.ofInt(25);
+        }
+        if (i == 2 || i == 13) {
+            return IntOrStringOrRefund.ofString("cola");
+        }
+        if (i == 3) {
+            return IntOrStringOrRefund.ofInt(3);
+        }
+        if (i == 4 || i == 11) {
+            return IntOrStringOrRefund.ofInt(10);
+        }
+        if (i == 5 || i == 8) {
+            return IntOrStringOrRefund.ofString("chips");
+        }
+        if (i == 6) {
+            return IntOrStringOrRefund.ofString("gum");
+        }
+        if (i == 9) {
+            return IntOrStringOrRefund.ofInt(5);
+        }
+        if (i == 10) {
+            return IntOrStringOrRefund.ofString("cancel");
+        }
+        if (i == 12) {
+            return IntOrStringOrRefund.ofRefund(new Refund("door opened"));
+        }
+        return IntOrStringOrRefund.ofString("water");
+    }
+
+    public static String describe(IntOrStringOrRefund v) {
+        if (v.isInt()) {
+            return "coin " + v.asInt();
+        }
+        if (v.isString()) {
+            return "press " + v.asString();
+        }
+        return "refund request";
+    }
+
+    public static void run() {
+        final Machine m = new Machine();
+        m.stock("gum", 15, 0);
+        m.stock("chips", 35, 2);
+        m.stock("cola", 50, 1);
+        for (int i = 0; i < 15; i++) {
+            final IntOrStringOrRefund v = input(i);
+            System.out.println(describe(v) + " -> " + m.insert(v));
+        }
+        System.out.println(m.sales + " sales, credit " + m.credit);
+    }
+}
+
+class Refund {
+    public String reason;
+
+    public Refund(String reason) {
+        this.reason = reason;
+    }
+}
+
+class Product {
+    public String name;
+    public int price;
+    public int count;
+    public Product next;
+
+    public Product(String name, int price, int count, Product next) {
+        this.name = name;
+        this.price = price;
+        this.count = count;
+        this.next = next;
+    }
+}
+
+class Machine {
+    public int credit = 0;
+    public int sales = 0;
+    public Product products = null;
+
+    public void stock(String name, int price, int count) {
+        this.products = new Product(name, price, count, this.products);
+    }
+
+    public Product slot(String name) {
+        Product p = this.products;
+        while (p != null) {
+            if (p.name.equals(name)) {
+                return p;
+            }
+            p = p.next;
+        }
+        return null;
+    }
+
+    public String insert(IntOrStringOrRefund input) {
+        if (input.isInt()) {
+            if (input.asInt() != 5 && input.asInt() != 10 && input.asInt() != 25) {
+                return "rejected coin " + input.asInt();
+            }
+            this.credit += input.asInt();
+            return "credit " + this.credit;
+        }
+        if (input.isRefund()) {
+            final int back = this.credit;
+            this.credit = 0;
+            return "refund " + back + " (" + input.asRefund().reason + ")";
+        }
+        if (input.asString().equals("cancel")) {
+            return this.insert(IntOrStringOrRefund.ofRefund(new Refund("cancelled")));
+        }
+        final Product p = this.slot(input.asString());
+        if (p == null) {
+            return "no product " + input.asString();
+        }
+        if (p.count == 0) {
+            return input.asString() + " sold out";
+        }
+        if (this.credit < p.price) {
+            return "need " + (p.price - this.credit) + " more for " + input.asString();
+        }
+        this.credit -= p.price;
+        p.count--;
+        this.sales++;
+        return "vend " + input.asString() + ", change " + this.credit;
+    }
+}
+
+class IntOrStringOrRefund {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+    private Refund refundValue;
+
+    public static IntOrStringOrRefund ofInt(int value) {
+        final IntOrStringOrRefund result = new IntOrStringOrRefund();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrRefund ofString(String value) {
+        final IntOrStringOrRefund result = new IntOrStringOrRefund();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrRefund ofRefund(Refund value) {
+        final IntOrStringOrRefund result = new IntOrStringOrRefund();
+        result.tag = 2;
+        result.refundValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public boolean isRefund() {
+        return this.tag == 2;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Refund asRefund() {
+        return this.refundValue;
+    }
+}

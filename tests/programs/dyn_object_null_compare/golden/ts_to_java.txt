@@ -1,0 +1,25 @@
+public class Prog {
+    public static String state(Counter v, Counter other) {
+        if (v == null) {
+            return "missing";
+        }
+        return v == other ? "matches" : "differs";
+    }
+
+    public static void run() {
+        final Counter a = new Counter();
+        final Counter b = new Counter();
+        System.out.println(state(null, a));
+        System.out.println(state(a, a));
+        System.out.println(state(a, b));
+    }
+}
+
+class Counter {
+    public int count = 0;
+
+    public int tick() {
+        this.count = this.count + 1;
+        return this.count;
+    }
+}

@@ -1,15 +1,15 @@
 public class Prog {
-    public static int answer = 0;
+    public static NullableBool answer = null;
 
     public static void decide(boolean yes) {
-        answer = yes ? 1 : 2;
+        answer = NullableBool.ofBool(yes);
     }
 
     public static String show() {
-        if (answer == 0) {
+        if (answer == null) {
             return "undecided";
         }
-        return answer == 1 ? "yes" : "no";
+        return answer.asBool() ? "yes" : "no";
     }
 
     public static void run() {
@@ -18,5 +18,19 @@ public class Prog {
         System.out.println(show());
         decide(false);
         System.out.println(show());
+    }
+}
+
+class NullableBool {
+    private boolean boolValue;
+
+    public static NullableBool ofBool(boolean value) {
+        final NullableBool result = new NullableBool();
+        result.boolValue = value;
+        return result;
+    }
+
+    public boolean asBool() {
+        return this.boolValue;
     }
 }

@@ -2,14 +2,21 @@ using System;
 
 public class Prog
 {
+    public static int meet(dynamic thing, string who)
+    {
+        if (thing is Robot)
+        {
+            ((Robot)thing).greet(who);
+            return ((Robot)thing).power * 10;
+        }
+        ((Parrot)thing).greet(who);
+        return ((Parrot)thing).power * 10;
+    }
+
     public static void run()
     {
-        Robot robot = new Robot();
-        robot.greet("cy");
-        Console.WriteLine(robot.power * 10);
-        Parrot parrot = new Parrot();
-        parrot.greet("di");
-        Console.WriteLine(parrot.power * 10);
+        Console.WriteLine(meet(new Robot(), "cy"));
+        Console.WriteLine(meet(new Parrot(), "di"));
     }
 }
 

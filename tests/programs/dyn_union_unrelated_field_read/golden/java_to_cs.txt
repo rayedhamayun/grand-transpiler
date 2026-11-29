@@ -1,0 +1,31 @@
+using System;
+
+public class Prog
+{
+    public static string describe(dynamic v)
+    {
+        if (v is Truck)
+        {
+            return ((Truck)v).label + " on " + ((Truck)v).wheels + " wheels";
+        }
+        return ((Bike)v).label + " on " + ((Bike)v).wheels + " wheels";
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(describe(new Truck()));
+        Console.WriteLine(describe(new Bike()));
+    }
+}
+
+public class Truck
+{
+    public string label = "truck";
+    public int wheels = 18;
+}
+
+public class Bike
+{
+    public string label = "bike";
+    public int wheels = 2;
+}

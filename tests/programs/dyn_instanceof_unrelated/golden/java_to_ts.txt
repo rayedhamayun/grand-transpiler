@@ -14,8 +14,14 @@ export class Parrot {
     }
 }
 
+export function service(thing: any): string {
+    if (thing instanceof Robot) {
+        return (thing as Robot).name() + " " + (thing as Robot).charge();
+    }
+    return (thing as Parrot).name() + " fed";
+}
+
 export function run(): void {
-    const robot = new Robot();
-    console.log(robot.name() + " " + robot.charge());
-    console.log(new Parrot().name() + " fed");
+    console.log(service(new Robot()));
+    console.log(service(new Parrot()));
 }

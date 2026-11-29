@@ -1,0 +1,25 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Ticket a = new Ticket();
+        Ticket b = new Ticket();
+        Ticket c = new Ticket();
+        Console.WriteLine(a.id + " " + b.id + " " + c.id);
+        Console.WriteLine(Ticket.issued);
+    }
+}
+
+public class Ticket
+{
+    public int id;
+    public static dynamic issued = 0;
+
+    public Ticket()
+    {
+        Ticket.issued = Ticket.issued + 1;
+        this.id = Ticket.issued;
+    }
+}

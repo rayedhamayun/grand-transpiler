@@ -1,0 +1,32 @@
+public class Prog {
+    public static Settings current = null;
+
+    public static String volume() {
+        return current == null ? "unset" : "volume " + current.volume;
+    }
+
+    public static void init() {
+        if (current == null) {
+            current = new Settings();
+        }
+    }
+
+    public static void run() {
+        System.out.println(volume());
+        init();
+        System.out.println(volume());
+        current.louder();
+        init();
+        System.out.println(current.louder());
+        System.out.println(volume());
+    }
+}
+
+class Settings {
+    public int volume = 5;
+
+    public int louder() {
+        this.volume = this.volume + 1;
+        return this.volume;
+    }
+}

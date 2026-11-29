@@ -1,0 +1,59 @@
+export class Animal {
+    name: string = "";
+
+    constructor(name: string) {
+        this.name = name;
+    }
+
+    sound(): string {
+        return "...";
+    }
+
+    describe(): string {
+        return this.name + " says " + this.sound();
+    }
+}
+
+export class Dog extends Animal {
+    constructor() {
+        super("dog");
+    }
+
+    override sound(): string {
+        return "woof";
+    }
+
+    fetch(): string {
+        return "fetched";
+    }
+}
+
+export class Cat extends Animal {
+    constructor() {
+        super("cat");
+    }
+
+    override sound(): string {
+        return "meow";
+    }
+
+    purr(): string {
+        return "purr";
+    }
+}
+
+export function react(v: any): string {
+    if (v instanceof Dog) {
+        return (v as Dog).describe() + " and " + (v as Dog).fetch();
+    }
+    if (v instanceof Animal) {
+        return (v as Animal).describe();
+    }
+    return "number " + v;
+}
+
+export function run(): void {
+    console.log(react(new Dog()));
+    console.log(react(new Cat()));
+    console.log(react(7));
+}

@@ -1,6 +1,20 @@
+export function weight(value: any): number {
+    if (typeof value === "boolean") {
+        return value ? 1 : 0;
+    }
+    if (typeof value === "number") {
+        return value === 0 ? 0 : 2;
+    }
+    return value === "" ? 0 : 2;
+}
+
 export function run(): void {
-    console.log(1);
-    console.log(0);
-    console.log(2);
-    console.log(2 + " " + 5);
+    let v: any = true;
+    console.log(weight(v));
+    v = 0;
+    console.log(weight(v));
+    v = "text";
+    console.log(weight(v));
+    v = 5;
+    console.log(weight(v) + " " + v);
 }

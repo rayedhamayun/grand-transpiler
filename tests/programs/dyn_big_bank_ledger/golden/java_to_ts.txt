@@ -1,0 +1,136 @@
+export class Account {
+    id: string = "";
+    balance: number = 0;
+    changes: number = 0;
+    next: Account | null = null;
+
+    constructor(id: string) {
+        this.id = id;
+    }
+}
+
+export class Transfer {
+    from: Account | null = null;
+    to: Account | null = null;
+
+    constructor(from: Account, to: Account) {
+        this.from = from;
+        this.to = to;
+    }
+}
+
+export class Txn {
+    amount: number = 0;
+    memo: any = null;
+    next: Txn | null = null;
+
+    constructor(amount: number, memo: any) {
+        this.amount = amount;
+        this.memo = memo;
+    }
+}
+
+export class Bank {
+    accounts: Account | null = null;
+    first: Txn | null = null;
+    last: Txn | null = null;
+    rejected: number = 0;
+
+    open(id: string): Account {
+        const a = new Account(id);
+        a.next = this.accounts;
+        this.accounts = a;
+        return a;
+    }
+
+    find(id: string): Account {
+        for (let a = this.accounts; a !== null; a = a.next) {
+            if (a.id === id) {
+                return a;
+            }
+        }
+        return null;
+    }
+
+    record(amount: number, memo: any): Bank {
+        const t = new Txn(amount, memo);
+        if (this.last === null) {
+            this.first = t;
+        } else {
+            this.last.next = t;
+        }
+        this.last = t;
+        return this;
+    }
+
+    apply(t: Txn): string {
+        const amount = t.amount;
+        const memo: any = t.memo;
+        if (memo === null) {
+            let paid = 0;
+            for (let a = this.accounts; a !== null; a = a.next) {
+                const interest = Math.trunc(a.balance * amount / 100);
+                a.balance += interest;
+                a.changes++;
+                paid += interest;
+            }
+            return "interest " + amount + "% paid " + paid;
+        }
+        if (memo instanceof Transfer) {
+            const move: Transfer = (memo as Transfer);
+            if (move.from.balance < amount) {
+                this.rejected++;
+                return "rejected transfer of " + amount + " from " + move.from.id;
+            }
+            move.from.balance -= amount;
+            move.to.balance += amount;
+            move.from.changes++;
+            move.to.changes++;
+            return "moved " + amount + " " + move.from.id + "->" + move.to.id;
+        }
+        const id: string = memo;
+        const a = this.find(id);
+        if (a === null) {
+            this.rejected++;
+            return "no account " + id;
+        }
+        if (a.balance + amount < 0) {
+            this.rejected++;
+            return "rejected withdrawal of " + -amount + " from " + id;
+        }
+        a.balance += amount;
+        a.changes++;
+        return (amount < 0 ? "withdrew " + -amount : "deposited " + amount) + " " + id;
+    }
+
+    settle(): void {
+        for (let t = this.first; t !== null; t = t.next) {
+            console.log(this.apply(t));
+        }
+        this.first = null;
+        this.last = null;
+    }
+
+    statement(): string {
+        let out = "";
+        for (let a = this.accounts; a !== null; a = a.next) {
+            out = out + a.id + "=" + a.balance + "(" + a.changes + ") ";
+        }
+        return out + "rejected " + this.rejected;
+    }
+}
+
+export function run(): void {
+    const bank = new Bank();
+    const ann = bank.open("ann");
+    const bob = bank.open("bob");
+    bank.open("cy");
+    bank.record(500, "ann").record(200, "bob").record(-50, "ann").record(-300, "bob");
+    bank.record(150, new Transfer(ann, bob)).record(900, new Transfer(bob, ann)).record(10, null);
+    bank.record(25, "dee").record(40, new Transfer(bob, bank.find("cy")));
+    bank.settle();
+    console.log(bank.statement());
+    bank.record(-1000, "cy").record(5, null);
+    bank.settle();
+    console.log(bank.statement());
+}

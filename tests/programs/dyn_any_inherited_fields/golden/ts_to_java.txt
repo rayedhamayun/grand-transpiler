@@ -1,0 +1,33 @@
+public class Prog {
+    public static String yearly(Savings a) {
+        return a.owner + " earns " + a.balance * a.rate / 100;
+    }
+
+    public static void run() {
+        final Savings s = new Savings("ann", 2000, 5);
+        System.out.println(yearly(s));
+        s.balance = s.balance + 1000;
+        s.rate++;
+        System.out.println(yearly(s));
+        System.out.println(s.owner.length() + s.rate);
+    }
+}
+
+class Account {
+    public String owner;
+    public int balance;
+
+    public Account(String owner, int balance) {
+        this.owner = owner;
+        this.balance = balance;
+    }
+}
+
+class Savings extends Account {
+    public int rate;
+
+    public Savings(String owner, int balance, int rate) {
+        super(owner, balance);
+        this.rate = rate;
+    }
+}

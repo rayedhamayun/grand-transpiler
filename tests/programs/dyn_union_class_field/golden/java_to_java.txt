@@ -1,0 +1,71 @@
+public class Prog {
+    public static void run() {
+        Holder h = new Holder();
+        System.out.println(h.describe());
+        h.item = StringOrPoint.ofPoint(new Point(5, 6));
+        System.out.println(h.describe());
+        h.item = StringOrPoint.ofString("note");
+        System.out.println(h.describe());
+    }
+}
+
+class Point {
+    public int x;
+    public int y;
+
+    public Point(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum() {
+        return this.x + this.y;
+    }
+}
+
+class Holder {
+    public StringOrPoint item = StringOrPoint.ofString("empty");
+
+    public String describe() {
+        if (this.item.isPoint()) {
+            return "holds point " + this.item.asPoint().sum();
+        }
+        return "holds " + this.item.asString();
+    }
+}
+
+class StringOrPoint {
+    private int tag;
+    private String stringValue;
+    private Point pointValue;
+
+    public static StringOrPoint ofString(String value) {
+        final StringOrPoint result = new StringOrPoint();
+        result.tag = 0;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static StringOrPoint ofPoint(Point value) {
+        final StringOrPoint result = new StringOrPoint();
+        result.tag = 1;
+        result.pointValue = value;
+        return result;
+    }
+
+    public boolean isString() {
+        return this.tag == 0;
+    }
+
+    public boolean isPoint() {
+        return this.tag == 1;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Point asPoint() {
+        return this.pointValue;
+    }
+}

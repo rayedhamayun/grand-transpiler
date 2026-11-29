@@ -1,0 +1,25 @@
+public class Prog {
+    public static void run() {
+        final String k = "apples";
+        final Entry e = new Entry(k, 3);
+        e.bump(4);
+        System.out.println(e.key + "=" + e.value);
+        final Entry f = new Entry(e.key + "!", e.value * 2);
+        f.bump(e.value);
+        System.out.println(f.key + "=" + f.value + " " + f.key.length());
+    }
+}
+
+class Entry {
+    public String key;
+    public int value;
+
+    public Entry(String key, int value) {
+        this.key = key;
+        this.value = value;
+    }
+
+    public void bump(int by) {
+        this.value += by;
+    }
+}

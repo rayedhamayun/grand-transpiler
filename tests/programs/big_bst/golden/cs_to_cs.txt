@@ -1,0 +1,202 @@
+using System;
+
+public class Prog
+{
+    public static void report(SearchTree t)
+    {
+        Console.WriteLine(t.inorder(t.root) + "| size " + t.size + ", height " + t.height(t.root) + ", " + t.extremes());
+    }
+
+    public static void run()
+    {
+        SearchTree t = new SearchTree();
+        t.insert(50).insert(30).insert(70).insert(20).insert(40).insert(60).insert(80).insert(30).insert(65).insert(10);
+        report(t);
+        Console.WriteLine((t.contains(65) ? "has 65" : "no 65") + ", " + (t.contains(66) ? "has 66" : "no 66"));
+        Console.WriteLine(t.rangeSum(t.root, 25, 65) + " " + t.rangeSum(t.root, 0, 1000));
+        t.remove(30);
+        report(t);
+        t.remove(50);
+        report(t);
+        t.remove(10);
+        t.remove(99);
+        report(t);
+        SearchTree empty = new SearchTree();
+        report(empty);
+    }
+}
+
+public class TreeNode
+{
+    public int key;
+    public int count = 1;
+    public TreeNode left = null;
+    public TreeNode right = null;
+
+    public TreeNode(int key)
+    {
+        this.key = key;
+    }
+}
+
+public class SearchTree
+{
+    public TreeNode root = null;
+    public int size = 0;
+
+    public SearchTree insert(int key)
+    {
+        if (this.root == null)
+        {
+            this.root = new TreeNode(key);
+            this.size++;
+            return this;
+        }
+        TreeNode at = this.root;
+        while (true)
+        {
+            if (key == at.key)
+            {
+                at.count++;
+                return this;
+            }
+            if (key < at.key)
+            {
+                if (at.left == null)
+                {
+                    at.left = new TreeNode(key);
+                    break;
+                }
+                at = at.left;
+            }
+            else
+            {
+                if (at.right == null)
+                {
+                    at.right = new TreeNode(key);
+                    break;
+                }
+                at = at.right;
+            }
+        }
+        this.size++;
+        return this;
+    }
+
+    public bool contains(int key)
+    {
+        TreeNode at = this.root;
+        while (at != null)
+        {
+            if (key == at.key)
+            {
+                return true;
+            }
+            at = key < at.key ? at.left : at.right;
+        }
+        return false;
+    }
+
+    public int height(TreeNode n)
+    {
+        if (n == null)
+        {
+            return 0;
+        }
+        int l = this.height(n.left);
+        int r = this.height(n.right);
+        return 1 + (l > r ? l : r);
+    }
+
+    public string inorder(TreeNode n)
+    {
+        if (n == null)
+        {
+            return "";
+        }
+        return this.inorder(n.left) + n.key + (n.count > 1 ? "x" + n.count : "") + " " + this.inorder(n.right);
+    }
+
+    public int rangeSum(TreeNode n, int lo, int hi)
+    {
+        if (n == null)
+        {
+            return 0;
+        }
+        int sum = 0;
+        if (n.key > lo)
+        {
+            sum += this.rangeSum(n.left, lo, hi);
+        }
+        if (n.key >= lo && n.key <= hi)
+        {
+            sum += n.key * n.count;
+        }
+        if (n.key < hi)
+        {
+            sum += this.rangeSum(n.right, lo, hi);
+        }
+        return sum;
+    }
+
+    public TreeNode removeFrom(TreeNode n, int key)
+    {
+        if (n == null)
+        {
+            return null;
+        }
+        if (key < n.key)
+        {
+            n.left = this.removeFrom(n.left, key);
+            return n;
+        }
+        if (key > n.key)
+        {
+            n.right = this.removeFrom(n.right, key);
+            return n;
+        }
+        if (n.left == null)
+        {
+            this.size--;
+            return n.right;
+        }
+        if (n.right == null)
+        {
+            this.size--;
+            return n.left;
+        }
+        TreeNode successor = n.right;
+        while (successor.left != null)
+        {
+            successor = successor.left;
+        }
+        n.key = successor.key;
+        n.count = successor.count;
+        n.right = this.removeFrom(n.right, successor.key);
+        return n;
+    }
+
+    public void remove(int key)
+    {
+        this.root = this.removeFrom(this.root, key);
+    }
+
+    public string extremes()
+    {
+        if (this.root == null)
+        {
+            return "empty";
+        }
+        TreeNode lo = this.root;
+        while (lo.left != null)
+        {
+            lo = lo.left;
+        }
+        TreeNode hi = this.root;
+        while (hi.right != null)
+        {
+            hi = hi.right;
+        }
+        return lo.key + ".." + hi.key;
+    }
+}

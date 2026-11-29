@@ -1,0 +1,58 @@
+export abstract class Animal {
+    name: string = "";
+
+    constructor(name: string) {
+        this.name = name;
+    }
+
+    abstract sound(): string;
+
+    describe(): string {
+        return this.name + " says " + this.sound();
+    }
+}
+
+export class Dog extends Animal {
+    constructor(name: string) {
+        super(name);
+    }
+
+    override sound(): string {
+        return "woof";
+    }
+
+    fetch(): string {
+        return this.name + " fetches";
+    }
+}
+
+export class Cat extends Animal {
+    lives: number = 9;
+
+    constructor(name: string) {
+        super(name);
+    }
+
+    override sound(): string {
+        return "meow";
+    }
+}
+
+export class Robot {
+    describe(): string {
+        return "beep";
+    }
+}
+
+export function talk(v: any): string {
+    return v.describe();
+}
+
+export function run(): void {
+    let v: any = new Dog("rex");
+    console.log(talk(v));
+    v = new Robot();
+    console.log(talk(v));
+    v = new Cat("kit");
+    console.log(talk(v));
+}

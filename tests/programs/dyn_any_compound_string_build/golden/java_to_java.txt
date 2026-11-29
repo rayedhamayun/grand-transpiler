@@ -1,0 +1,14 @@
+public class Prog {
+    public static void run() {
+        String s = "";
+        for (int i = 1; i <= 4; i++) {
+            s = s + i;
+            s = s + (i < 4 ? "," : ";");
+        }
+        System.out.println(s);
+        int n = 2;
+        s = s + n * 3;
+        s = s + ("-" + n);
+        System.out.println(s + " " + s.length());
+    }
+}

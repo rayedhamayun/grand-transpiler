@@ -1,20 +1,18 @@
 public class Prog {
-    static boolean hasBest = false;
-    static int best = 0;
+    static Object best = null;
 
     static void offer(int score) {
-        if (!hasBest || score > best) {
+        if (best == null || score > (Integer) best) {
             best = score;
-            hasBest = true;
         }
     }
 
     public static void run() {
-        System.out.println(!hasBest ? "no best yet" : "has best");
+        System.out.println(best == null ? "no best yet" : "has best");
         offer(4);
         offer(11);
         offer(7);
         System.out.println("best " + best);
-        System.out.println(best * 2);
+        System.out.println((Integer) best * 2);
     }
 }

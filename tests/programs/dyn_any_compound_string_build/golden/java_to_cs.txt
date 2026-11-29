@@ -1,0 +1,19 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        dynamic s = "";
+        for (int i = 1; i <= 4; i++)
+        {
+            s = s + i;
+            s = s + (i < 4 ? "," : ";");
+        }
+        Console.WriteLine(s);
+        dynamic n = 2;
+        s = s + n * 3;
+        s = s + ("-" + n);
+        Console.WriteLine(s + " " + s.Length);
+    }
+}

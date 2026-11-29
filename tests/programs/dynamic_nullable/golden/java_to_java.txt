@@ -1,34 +1,66 @@
 public class Prog {
-    public static boolean hasBest = false;
-    public static int best = 0;
+    public static NullableInt best = null;
 
     public static void consider(int value) {
-        if (!hasBest || value > best) {
-            best = value;
-            hasBest = true;
+        if (best == null || value > best.asInt()) {
+            best = NullableInt.ofInt(value);
         }
     }
 
-    public static String describe(boolean found, int value) {
-        if (!found) {
+    public static String describe(NullableInt found) {
+        if (found == null) {
             return "nothing";
         }
-        return "found " + value;
+        return "found " + found.asInt();
     }
 
     public static void run() {
-        System.out.println(describe(hasBest, best));
+        System.out.println(describe(best));
         consider(3);
         consider(9);
         consider(4);
-        System.out.println(describe(hasBest, best));
-        System.out.println(best + 1);
-        String note = "";
-        if (note.equals("")) {
+        System.out.println(describe(best));
+        System.out.println(best.asInt() + 1);
+        NullableString note = null;
+        if (note == null) {
             System.out.println("no note yet");
         }
-        note = "ready";
-        System.out.println(note + "!");
-        System.out.println("still empty");
+        note = NullableString.ofString("ready");
+        System.out.println(note.asString() + "!");
+        Nothing empty = null;
+        if (empty == null) {
+            System.out.println("still empty");
+        }
     }
+}
+
+class NullableInt {
+    private int intValue;
+
+    public static NullableInt ofInt(int value) {
+        final NullableInt result = new NullableInt();
+        result.intValue = value;
+        return result;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+}
+
+class NullableString {
+    private String stringValue;
+
+    public static NullableString ofString(String value) {
+        final NullableString result = new NullableString();
+        result.stringValue = value;
+        return result;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+}
+
+class Nothing {
 }

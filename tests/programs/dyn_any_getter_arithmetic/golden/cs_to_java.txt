@@ -1,0 +1,27 @@
+public class Prog {
+    public static void run() {
+        Meter m = new Meter(100);
+        System.out.println(m.value() + 1);
+        m.advance(5).advance(-2);
+        System.out.println(m.value() * 2);
+        Meter n = new Meter(m.value() - 100);
+        System.out.println(n.advance(m.value()).value());
+    }
+}
+
+class Meter {
+    private int reading;
+
+    public Meter(int start) {
+        this.reading = start;
+    }
+
+    public int value() {
+        return this.reading;
+    }
+
+    public Meter advance(int by) {
+        this.reading = this.reading + by;
+        return this;
+    }
+}

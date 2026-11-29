@@ -1,6 +1,6 @@
 public class Prog {
     public static String big(IntOrString v) {
-        return !v.isInt() || v.asInt() > 100 ? "skip" : "keep " + (v.isInt() ? String.valueOf(v.asInt()) : v.asString());
+        return !v.isInt() || v.asInt() > 100 ? "skip" : "keep " + v.asInt();
     }
 
     public static void run() {

@@ -1,0 +1,55 @@
+using System;
+
+public class Prog
+{
+    public static string render(dynamic n)
+    {
+        if (n == null)
+        {
+            return "";
+        }
+        if (n is string)
+        {
+            return n;
+        }
+        Element e = (Element)n;
+        return "<" + e.tag + ">" + render(e.first) + render(e.second) + "</" + e.tag + ">";
+    }
+
+    public static int textLength(dynamic n)
+    {
+        if (n == null)
+        {
+            return 0;
+        }
+        if (n is string)
+        {
+            return n.Length;
+        }
+        return textLength(((Element)n).first) + textLength(((Element)n).second);
+    }
+
+    public static void run()
+    {
+        Element doc = new Element("p", "hi ", new Element("b", "there", null));
+        Console.WriteLine(render(doc));
+        Console.WriteLine(textLength(doc));
+        ((Element)doc.second).second = new Element("i", "!", "?");
+        Console.WriteLine(render(doc));
+        Console.WriteLine(textLength(doc.second));
+    }
+}
+
+public class Element
+{
+    public string tag;
+    public dynamic first;
+    public dynamic second;
+
+    public Element(string tag, dynamic first, dynamic second)
+    {
+        this.tag = tag;
+        this.first = first;
+        this.second = second;
+    }
+}

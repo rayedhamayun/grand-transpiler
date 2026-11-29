@@ -1,0 +1,32 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        dynamic p = new Point(3, 9);
+        dynamic label = "pt";
+        Point point = (Point)p;
+        Console.WriteLine(label + "(" + point.x + ", " + point.y + ") sums to " + point.sum());
+        point.x = point.x * 2;
+        label = label + "2";
+        Console.WriteLine(label + ": " + (point.x + point.y) + " and " + (point.sum() > 20 ? "big" : "small"));
+    }
+}
+
+public class Point
+{
+    public int x;
+    public int y;
+
+    public Point(int x, int y)
+    {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum()
+    {
+        return this.x + this.y;
+    }
+}

@@ -1,0 +1,46 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Console.WriteLine(new Wrapper(new Point(6, 7)).weight());
+        Console.WriteLine(new Wrapper(40).weight());
+    }
+}
+
+public class Point
+{
+    public int x;
+    public int y;
+
+    public Point(int x, int y)
+    {
+        this.x = x;
+        this.y = y;
+    }
+
+    public int sum()
+    {
+        return this.x + this.y;
+    }
+}
+
+public class Wrapper
+{
+    public dynamic value;
+
+    public Wrapper(dynamic value)
+    {
+        this.value = value;
+    }
+
+    public int weight()
+    {
+        if (this.value is Point)
+        {
+            return this.value.sum();
+        }
+        return this.value;
+    }
+}

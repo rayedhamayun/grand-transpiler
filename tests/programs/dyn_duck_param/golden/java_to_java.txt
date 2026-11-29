@@ -1,11 +1,16 @@
 public class Prog {
+    public static int meet(ParrotOrRobot thing, String who) {
+        if (thing.isRobot()) {
+            thing.asRobot().greet(who);
+            return thing.asRobot().power * 10;
+        }
+        thing.asParrot().greet(who);
+        return thing.asParrot().power * 10;
+    }
+
     public static void run() {
-        Robot robot = new Robot();
-        robot.greet("cy");
-        System.out.println(robot.power * 10);
-        Parrot parrot = new Parrot();
-        parrot.greet("di");
-        System.out.println(parrot.power * 10);
+        System.out.println(meet(ParrotOrRobot.ofRobot(new Robot()), "cy"));
+        System.out.println(meet(ParrotOrRobot.ofParrot(new Parrot()), "di"));
     }
 }
 
@@ -30,5 +35,41 @@ class Parrot {
 
     public void greet(String who) {
         System.out.println("hello " + who);
+    }
+}
+
+class ParrotOrRobot {
+    private int tag;
+    private Parrot parrotValue;
+    private Robot robotValue;
+
+    public static ParrotOrRobot ofParrot(Parrot value) {
+        final ParrotOrRobot result = new ParrotOrRobot();
+        result.tag = 0;
+        result.parrotValue = value;
+        return result;
+    }
+
+    public static ParrotOrRobot ofRobot(Robot value) {
+        final ParrotOrRobot result = new ParrotOrRobot();
+        result.tag = 1;
+        result.robotValue = value;
+        return result;
+    }
+
+    public boolean isParrot() {
+        return this.tag == 0;
+    }
+
+    public boolean isRobot() {
+        return this.tag == 1;
+    }
+
+    public Parrot asParrot() {
+        return this.parrotValue;
+    }
+
+    public Robot asRobot() {
+        return this.robotValue;
     }
 }

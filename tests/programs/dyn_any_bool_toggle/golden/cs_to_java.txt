@@ -1,0 +1,15 @@
+public class Prog {
+    public static void run() {
+        boolean on = false;
+        int flips = 0;
+        for (int i = 0; i < 5; i++) {
+            on = !on;
+            if (on) {
+                flips++;
+            }
+        }
+        System.out.println(flips + (on ? " on" : " off"));
+        boolean both = on && flips > 2;
+        System.out.println(both ? "both" : "not both");
+    }
+}

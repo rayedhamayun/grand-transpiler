@@ -5,7 +5,7 @@ public class Prog {
 
     public static void run() {
         IntOrString v = IntOrString.ofString("start");
-        System.out.println(v.isInt() ? String.valueOf(v.asInt()) : v.asString());
+        System.out.println(v.asString());
         v = IntOrString.ofInt(30);
         final int n = v.asInt();
         System.out.println(half(n));

@@ -152,6 +152,9 @@ protected:
   // A dynamic value used as a condition. C# converts it to bool, which
   // throws unless it holds one; TypeScript overrides this with truthiness.
   virtual mlir::Value dynamicCondition(TSNode node, mlir::Value value);
+  // The type a boxed or primitive type name in a cast or type test means,
+  // such as Java's `Integer` for a dynamic value; null if none.
+  virtual mlir::Type boxedType(const std::string &) { return nullptr; }
   // True when `c ? 1 : "a"` is allowed, as in TypeScript, where its type is
   // the union of the arms'. grand then treats it as a dynamic value.
   virtual bool mixedTernaryIsDynamic() const { return false; }

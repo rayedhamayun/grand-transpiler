@@ -1,6 +1,6 @@
 public class Prog {
     public static String service(ParrotOrRobot thing) {
-        if (!thing.isParrot() && thing.asRobot() != null) {
+        if (thing.isRobot()) {
             return thing.asRobot().name() + " " + thing.asRobot().charge();
         }
         return thing.asParrot().name() + " fed";

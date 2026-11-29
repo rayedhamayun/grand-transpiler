@@ -15,26 +15,26 @@ public class Prog
     public static void run()
     {
         IntOrString item = IntOrString.ofInt(41);
-        Console.WriteLine(show(item));
-        item = bump(item);
+        Console.WriteLine(show(IntOrString.ofInt(item.asInt())));
+        item = bump(IntOrString.ofInt(item.asInt()));
         Console.WriteLine(item.isInt() ? item.asInt().ToString() : item.asString());
         item = IntOrString.ofString("forty");
-        Console.WriteLine(show(item));
-        item = bump(item);
+        Console.WriteLine(show(IntOrString.ofString(item.asString())));
+        item = bump(IntOrString.ofString(item.asString()));
         Console.WriteLine(item.isInt() ? item.asInt().ToString() : item.asString());
         if (!item.isInt() && item.asString() == "forty1")
         {
             Console.WriteLine("text now");
         }
         IntOrString flag = IntOrString.ofInt(0);
-        if (flag.isInt() ? flag.asInt() != 0 : flag.asString() != "")
+        if (flag.asInt() != 0)
         {
             Console.WriteLine("never");
         }
         flag = IntOrString.ofString("set");
-        if (flag.isInt() ? flag.asInt() != 0 : flag.asString() != "")
+        if (flag.asString() != "")
         {
-            Console.WriteLine("truthy " + (flag.isInt() ? flag.asInt().ToString() : flag.asString()));
+            Console.WriteLine("truthy " + flag.asString());
         }
     }
 }

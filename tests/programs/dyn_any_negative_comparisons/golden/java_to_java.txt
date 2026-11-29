@@ -1,0 +1,25 @@
+public class Prog {
+    public static String band(int v) {
+        int n = v;
+        if (n < -3) {
+            return "very low";
+        }
+        if (-n > 0) {
+            return "low";
+        }
+        if (n <= 0) {
+            return "zero";
+        }
+        return n >= 10 ? "high" : "mid";
+    }
+
+    public static void run() {
+        int v = -8;
+        while (v <= 12) {
+            System.out.println(v + " " + band(v));
+            v = v + 4;
+        }
+        int w = 5;
+        System.out.println(band(w) + " " + band(-w));
+    }
+}

@@ -1,0 +1,27 @@
+export class Leaf {
+    value: number = 42;
+}
+
+export class Branch {
+    leaf: Leaf = new Leaf();
+
+    child(): Leaf {
+        return this.leaf;
+    }
+}
+
+export class Root {
+    branch: Branch = new Branch();
+
+    child(): Branch {
+        return this.branch;
+    }
+}
+
+export function run(): void {
+    const root: any = new Root();
+    console.log((root as Root).child().child().value);
+    const branch: any = (root as Root).child();
+    (branch as Branch).leaf.value = 7;
+    console.log((root as Root).branch.leaf.value);
+}

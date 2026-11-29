@@ -1,0 +1,164 @@
+public class Prog {
+    public static String levelName(int level) {
+        if (level == 0) {
+            return "debug";
+        }
+        if (level == 1) {
+            return "info";
+        }
+        return level == 2 ? "warn" : "error";
+    }
+
+    public static void run() {
+        Log log = new Log(1);
+        log.write(0, IntOrStringOrMetric.ofString("starting"));
+        log.write(1, IntOrStringOrMetric.ofString("listening"));
+        log.write(2, IntOrStringOrMetric.ofInt(503));
+        log.write(3, IntOrStringOrMetric.ofMetric(new Metric("latency", 250)));
+        log.write(1, IntOrStringOrMetric.ofMetric(new Metric("users", 12)));
+        log.write(0, IntOrStringOrMetric.ofInt(7));
+        System.out.println(log.flush() + " flushed, " + log.dropped + " dropped");
+        log.minLevel = 0;
+        log.write(0, IntOrStringOrMetric.ofString("debug on"));
+        log.write(2, IntOrStringOrMetric.ofMetric(new Metric("queue", 101)));
+        log.write(1, IntOrStringOrMetric.ofInt(200));
+        System.out.println(log.flush() + " flushed");
+        System.out.println(log.debugs + " " + log.infos + " " + log.warns + " " + log.errors);
+        System.out.println(log.flush() + " left");
+    }
+}
+
+class Metric {
+    public String name;
+    public int value;
+
+    public Metric(String name, int value) {
+        this.name = name;
+        this.value = value;
+    }
+}
+
+class Entry {
+    public int level;
+    public IntOrStringOrMetric payload;
+    public Entry next = null;
+
+    public Entry(int level, IntOrStringOrMetric payload) {
+        this.level = level;
+        this.payload = payload;
+    }
+}
+
+class Log {
+    public int minLevel;
+    public Entry first = null;
+    public Entry last = null;
+    public int debugs = 0;
+    public int infos = 0;
+    public int warns = 0;
+    public int errors = 0;
+    public int dropped = 0;
+
+    public Log(int minLevel) {
+        this.minLevel = minLevel;
+    }
+
+    public void write(int level, IntOrStringOrMetric payload) {
+        if (level < this.minLevel) {
+            this.dropped++;
+            return;
+        }
+        Entry e = new Entry(level, payload);
+        if (this.last == null) {
+            this.first = e;
+        } else {
+            this.last.next = e;
+        }
+        this.last = e;
+        if (level == 0) {
+            this.debugs++;
+        } else if (level == 1) {
+            this.infos++;
+        } else if (level == 2) {
+            this.warns++;
+        } else {
+            this.errors++;
+        }
+    }
+
+    public String format(Entry e) {
+        String head = "[" + Prog.levelName(e.level) + "] ";
+        IntOrStringOrMetric p = e.payload;
+        if (p.isString()) {
+            return head + p.asString();
+        }
+        if (p.isInt()) {
+            return head + "code " + p.asInt();
+        }
+        Metric m = p.asMetric();
+        return head + m.name + "=" + m.value + (m.value > 100 ? " (high)" : "");
+    }
+
+    public int flush() {
+        int n = 0;
+        for (Entry e = this.first; e != null; e = e.next) {
+            System.out.println(this.format(e));
+            n++;
+        }
+        this.first = null;
+        this.last = null;
+        return n;
+    }
+}
+
+class IntOrStringOrMetric {
+    private int tag;
+    private int intValue;
+    private String stringValue;
+    private Metric metricValue;
+
+    public static IntOrStringOrMetric ofInt(int value) {
+        final IntOrStringOrMetric result = new IntOrStringOrMetric();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrMetric ofString(String value) {
+        final IntOrStringOrMetric result = new IntOrStringOrMetric();
+        result.tag = 1;
+        result.stringValue = value;
+        return result;
+    }
+
+    public static IntOrStringOrMetric ofMetric(Metric value) {
+        final IntOrStringOrMetric result = new IntOrStringOrMetric();
+        result.tag = 2;
+        result.metricValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isString() {
+        return this.tag == 1;
+    }
+
+    public boolean isMetric() {
+        return this.tag == 2;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+
+    public Metric asMetric() {
+        return this.metricValue;
+    }
+}

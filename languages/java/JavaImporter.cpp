@@ -254,6 +254,19 @@ protected:
     return kind(node) == "void_type" ? Type() : parseType(node);
   }
 
+  Type boxedType(const std::string &name) override {
+    if (name == "Integer" || name == "int")
+      return intType();
+    if (name == "Boolean" || name == "boolean")
+      return boolType();
+    if (name == "String")
+      return stringType();
+    return nullptr;
+  }
+
+  // Java gives `c ? "a" : 1` the common reference type of its arms.
+  bool mixedTernaryIsDynamic() const override { return true; }
+
   Type parseType(TSNode node) override {
     std::string name = text(node);
     if (name == "int")
@@ -262,6 +275,10 @@ protected:
       return boolType();
     if (name == "String")
       return stringType();
+    // An Object variable holds a value of any type, tested with instanceof
+    // and cast before use: grand's dynamic value.
+    if (name == "Object")
+      return anyType();
     if (name == "var")
       return nullptr;
     if (findClass(name))
@@ -323,6 +340,13 @@ protected:
       if (isa<StringType>(rhs.getType()))
         return StrEqOp::create(builder, l, boolType(), receiver, rhs);
     }
+    if (isa<AnyType>(receiver.getType())) {
+      // Object's equals compares values, as dynamic equality does.
+      if (method == "equals" && args.size() == 1)
+        return binary(node, "==", receiver, requiredExpr(args[0]));
+      if (method == "toString" && args.empty())
+        return toStringValue(l, receiver);
+    }
     unsupported(node);
   }
 
@@ -334,6 +358,9 @@ protected:
     Value rhs = requiredExpr(field(node, "right"));
     if (isa<StringType>(lhs.getType()))
       warn(node, "'" + op + "' on Strings compares references; treated as value equality");
+    bool isNull = text(field(node, "left")) == "null" || text(field(node, "right")) == "null";
+    if ((isa<AnyType>(lhs.getType()) || isa<AnyType>(rhs.getType())) && !isNull)
+      warn(node, "'" + op + "' on Objects compares references; treated as value equality");
     return binary(node, op, lhs, rhs);
   }
 };
