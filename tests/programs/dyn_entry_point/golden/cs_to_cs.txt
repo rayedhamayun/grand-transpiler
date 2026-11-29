@@ -1,0 +1,16 @@
+using System;
+
+public class Prog
+{
+    public static dynamic greeting = "hi";
+    public static dynamic times = 2;
+
+    public static void Main()
+    {
+        for (dynamic i = 0; i < times; i++)
+        {
+            greeting = greeting + "!";
+        }
+        Console.WriteLine(greeting);
+    }
+}

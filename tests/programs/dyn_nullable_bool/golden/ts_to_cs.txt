@@ -1,0 +1,46 @@
+using System;
+
+public class Prog
+{
+    public static NullableBool answer = null;
+
+    public static void decide(bool yes)
+    {
+        answer = NullableBool.ofBool(yes);
+    }
+
+    public static string show()
+    {
+        if (answer == null)
+        {
+            return "undecided";
+        }
+        return !(answer == null) && answer.asBool() ? "yes" : "no";
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(show());
+        decide(true);
+        Console.WriteLine(show());
+        decide(false);
+        Console.WriteLine(show());
+    }
+}
+
+public class NullableBool
+{
+    private bool boolValue;
+
+    public static NullableBool ofBool(bool value)
+    {
+        NullableBool result = new NullableBool();
+        result.boolValue = value;
+        return result;
+    }
+
+    public bool asBool()
+    {
+        return this.boolValue;
+    }
+}

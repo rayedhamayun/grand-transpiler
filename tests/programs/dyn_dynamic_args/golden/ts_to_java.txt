@@ -1,0 +1,18 @@
+public class Prog {
+    public static void run() {
+        final Calc calc = new Calc();
+        final int step = 5;
+        final int big = step * 10;
+        calc.add(step).add(big);
+        System.out.println(calc.total);
+    }
+}
+
+class Calc {
+    public int total = 0;
+
+    public Calc add(int amount) {
+        this.total = this.total + amount;
+        return this;
+    }
+}

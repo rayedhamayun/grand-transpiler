@@ -1,0 +1,20 @@
+export let answer = 0;
+
+export function decide(yes: boolean): void {
+    answer = yes ? 1 : 2;
+}
+
+export function show(): string {
+    if (answer === 0) {
+        return "undecided";
+    }
+    return answer === 1 ? "yes" : "no";
+}
+
+export function run(): void {
+    console.log(show());
+    decide(true);
+    console.log(show());
+    decide(false);
+    console.log(show());
+}

@@ -1,0 +1,10 @@
+export function half(n: number): number {
+    return Math.trunc(n / 2);
+}
+
+export function run(): void {
+    console.log("start");
+    const n = 30;
+    console.log(half(n));
+    console.log(half(30));
+}

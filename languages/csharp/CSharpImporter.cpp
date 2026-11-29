@@ -497,6 +497,9 @@ protected:
     if (tryClassCall(node, objectNode, method, args, result))
       return result;
 
+    // `object.Equals(a, b)`, as translations compare dynamic values.
+    if ((object == "object" || object == "Object") && method == "Equals" && args.size() == 2)
+      return binary(node, "==", requiredExpr(args[0]), requiredExpr(args[1]));
     if (object == "Console" || object == "System.Console") {
       if (method != "WriteLine" && method != "Write")
         unsupported(node);

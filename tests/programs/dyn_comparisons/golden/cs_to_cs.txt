@@ -15,7 +15,7 @@ public class Prog
         show("le", a <= 3);
         show("gt", a > b);
         show("ge", b >= 8);
-        show("eq", a == 3);
-        show("ne", a != b);
+        show("eq", object.Equals(a, 3));
+        show("ne", !object.Equals(a, b));
     }
 }

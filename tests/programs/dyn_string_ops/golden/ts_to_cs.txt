@@ -8,15 +8,15 @@ public class Prog
         dynamic second = "transpiler";
         dynamic joined = first + " " + second;
         Console.WriteLine(joined);
-        if (first == "grand")
+        if (object.Equals(first, "grand"))
         {
             Console.WriteLine("first matches");
         }
-        if (second != "grand")
+        if (!object.Equals(second, "grand"))
         {
             Console.WriteLine("second differs");
         }
         dynamic copy = first;
-        Console.WriteLine(copy == first ? "same" : "different");
+        Console.WriteLine(object.Equals(copy, first) ? "same" : "different");
     }
 }

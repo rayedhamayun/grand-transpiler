@@ -11,6 +11,10 @@
 // 3. Dynamic operators become typed ones. An operator on a union branches on
 //    the alternative the union holds.
 //
+// A type test narrows: inside `if (typeof x === "number") { ... }` (or the
+// arm of a ternary, or the rhs of &&), reads of x hold a number. x is a local,
+// a global or a field of `this`.
+//
 // A slot nothing is ever stored in, such as a parameter of a function no code
 // in the file calls, takes its type from how it is used instead: methods and
 // fields used on it pick the class that has them all, passing it where a
@@ -97,6 +101,10 @@ public:
       return failure();
     collectDynamicOps();
     retype();
+    SmallVector<LoadOp> loads;
+    module.walk([&](LoadOp load) { loads.push_back(load); });
+    for (LoadOp load : loads)
+      applyNarrowing(load);
     if (failed(replaceDynamicOps()) || failed(convertAtUses()))
       return failure();
     removePlaceholderNulls();
@@ -295,7 +303,12 @@ private:
           set.null = true;
           flowIntoValue(o.getResult(), set);
         })
-        .Case<LoadOp>([&](LoadOp o) { flowIntoValue(o.getResult(), loadSet(o.getRef())); })
+        .Case<LoadOp>([&](LoadOp o) {
+          TypeSet set = loadSet(o.getRef());
+          if (Narrowing narrowing = narrowedType(o))
+            set = narrow(set, narrowing);
+          flowIntoValue(o.getResult(), set);
+        })
         .Case<StoreOp>([&](StoreOp o) {
           TypeSet set = setOf(o.getValue());
           storeInto(o.getRef(), set);
@@ -375,6 +388,207 @@ private:
   }
 
   //===--------------------------------------------------------------------===//
+  // Narrowing by type tests
+  //===--------------------------------------------------------------------===//
+
+  // What a type test proved about a read: that the value holds `tested`, or
+  // that it does not.
+  struct Narrowing {
+    Type tested;
+    bool holds = true;
+    explicit operator bool() const { return bool(tested); }
+  };
+
+  // True if two references name the same location: one local, one global, or
+  // one field of `this`. Only those can be narrowed.
+  static bool sameLocation(Value a, Value b) {
+    if (a == b)
+      return true;
+    auto globalA = a.getDefiningOp<GlobalRefOp>(), globalB = b.getDefiningOp<GlobalRefOp>();
+    if (globalA && globalB)
+      return globalA.getGlobal() == globalB.getGlobal();
+    auto fieldA = a.getDefiningOp<FieldRefOp>(), fieldB = b.getDefiningOp<FieldRefOp>();
+    return fieldA && fieldB && fieldA.getField() == fieldB.getField() &&
+           fieldA.getObject().getDefiningOp<ThisOp>() && fieldB.getObject().getDefiningOp<ThisOp>();
+  }
+
+  static bool narrowable(Value ref) {
+    if (ref.getDefiningOp<VarOp>() || ref.getDefiningOp<GlobalRefOp>())
+      return true;
+    auto field = ref.getDefiningOp<FieldRefOp>();
+    return field && field.getObject().getDefiningOp<ThisOp>();
+  }
+
+  static bool assignsTo(Operation *op, Value ref) {
+    return isa<StoreOp, CompoundAssignOp, IncDecOp>(op) && sameLocation(op->getOperand(0), ref);
+  }
+
+  // True if anything in `region` assigns the location `ref` names.
+  static bool assignsIn(Region &region, Value ref) {
+    return region
+        .walk([&](Operation *op) {
+          return assignsTo(op, ref) ? WalkResult::interrupt() : WalkResult::advance();
+        })
+        .wasInterrupted();
+  }
+
+  static bool assigns(Operation *op, Value ref) {
+    bool found = assignsTo(op, ref);
+    for (Region &region : op->getRegions())
+      found = found || assignsIn(region, ref);
+    return found;
+  }
+
+  // The test `condition` makes of the variable `ref`, looking through `!`:
+  // the type, and whether the condition is true when the value holds it.
+  static std::optional<std::pair<Type, bool>> testOf(Value condition, Value ref) {
+    bool holds = true;
+    while (auto negation = condition.getDefiningOp<NotOp>()) {
+      condition = negation.getValue();
+      holds = !holds;
+    }
+    auto is = condition.getDefiningOp<DynIsOp>();
+    auto tested = is ? is.getValue().getDefiningOp<LoadOp>() : nullptr;
+    if (!tested || !sameLocation(tested.getRef(), ref))
+      return std::nullopt;
+    return std::make_pair(is.getTested(), holds);
+  }
+
+  static bool regionExits(Region &region) {
+    if (region.empty())
+      return false;
+    for (Operation &op : region.front())
+      if (alwaysExits(&op))
+        return true;
+    return false;
+  }
+
+  // What the type tests around a read of a local prove about it: a test whose
+  // branch contains the read, or an earlier `if (test) return ...;` in an
+  // enclosing block. The variable must not be assigned in between.
+  Narrowing narrowedType(LoadOp load) {
+    auto found = narrowed.find(load);
+    if (found != narrowed.end())
+      return found->second;
+    Narrowing result;
+    Value ref = load.getRef();
+    if (narrowable(ref)) {
+      for (Operation *op = load; op && !result;) {
+        // An earlier if in this block that leaves when its test is true (or
+        // false) proves the opposite for the code after it.
+        for (Operation *before = op->getPrevNode(); before && !result;
+             before = before->getPrevNode()) {
+          if (assigns(before, ref))
+            break;
+          auto ifOp = dyn_cast<IfOp>(before);
+          auto test = ifOp ? testOf(ifOp.getCond(), ref) : std::nullopt;
+          if (!test)
+            continue;
+          if (regionExits(ifOp.getThenRegion()))
+            result = {test->first, !test->second};
+          else if (regionExits(ifOp.getElseRegion()))
+            result = {test->first, test->second};
+        }
+        if (result)
+          break;
+
+        Region *region = op->getParentRegion();
+        Operation *parent = region ? region->getParentOp() : nullptr;
+        if (!parent || isa<FuncOp>(parent))
+          break;
+        // The branch the read is in runs when the condition is `whenTrue`.
+        Value condition;
+        bool whenTrue = true;
+        if (auto ifOp = dyn_cast<IfOp>(parent)) {
+          condition = ifOp.getCond();
+          whenTrue = region == &ifOp.getThenRegion();
+        } else if (auto ternary = dyn_cast<TernaryOp>(parent)) {
+          condition = ternary.getCond();
+          whenTrue = region == &ternary.getThenRegion();
+        } else if (auto both = dyn_cast<LogicalAndOp>(parent)) {
+          condition = both.getLhs();
+        } else if (auto either = dyn_cast<LogicalOrOp>(parent)) {
+          condition = either.getLhs();
+          whenTrue = false;
+        } else if (auto loop = dyn_cast<WhileOp>(parent)) {
+          // The body runs when the condition held; its value is the last op.
+          if (region == &loop.getBodyRegion() && !assignsIn(*region, ref))
+            condition = cast<RegionResultOp>(loop.getCondRegion().front().back()).getValue();
+        }
+        if (condition && !assignsIn(*region, ref))
+          if (auto test = testOf(condition, ref))
+            result = {test->first, test->second == whenTrue};
+        // `typeof x === "number" && x < 4` as a loop condition guards the body.
+        if (!result && condition)
+          if (auto both = condition.getDefiningOp<LogicalAndOp>(); both && whenTrue)
+            if (auto test = testOf(both.getLhs(), ref); test && test->second)
+              result = {test->first, true};
+        op = parent;
+      }
+    }
+    narrowed[load] = result;
+    return result;
+  }
+
+  // What a value in `set` can be once a test for `tested` has passed, or
+  // failed when `holds` is false.
+  TypeSet narrow(const TypeSet &set, Narrowing narrowing) {
+    TypeSet out;
+    ClassOp wanted = classNamed(module, narrowing.tested);
+    for (Type type : set.types) {
+      ClassOp cls = classNamed(module, type);
+      bool passes = type == narrowing.tested || (cls && wanted && cls.isSubclassOf(wanted));
+      if (!narrowing.holds) {
+        if (!passes)
+          out.insert(type);
+      } else if (passes) {
+        out.insert(type);
+      } else if (cls && wanted && wanted.isSubclassOf(cls)) {
+        out.insert(narrowing.tested);
+      }
+    }
+    // A value that fails the test may still be null; one that passes is not.
+    if (set.null && !narrowing.holds)
+      out.null = true;
+    return out;
+  }
+
+  // Gives a narrowed read the type its test proved: an alternative of a
+  // union, or a derived class of an object.
+  void applyNarrowing(LoadOp load) {
+    Narrowing narrowing = narrowedType(load);
+    Type type = load.getType();
+    if (!narrowing)
+      return;
+    Type target;
+    if (auto unionType = dyn_cast<UnionType>(type)) {
+      if (narrowing.holds) {
+        target = unionType.contains(narrowing.tested) ? narrowing.tested : Type();
+      } else {
+        // Ruling one alternative out narrows only if one remains.
+        SmallVector<Type> rest;
+        for (Type alternative : unionType.getAlternatives())
+          if (alternative != narrowing.tested)
+            rest.push_back(alternative);
+        if (rest.size() == 1)
+          target = rest.front();
+      }
+    } else if (narrowing.holds) {
+      ClassOp from = classNamed(module, type), to = classNamed(module, narrowing.tested);
+      if (from && to && from != to && to.isSubclassOf(from))
+        target = narrowing.tested;
+    }
+    if (!target || target == type)
+      return;
+    OpBuilder::InsertionGuard guard(builder);
+    builder.setInsertionPointAfter(load);
+    Value value = isa<UnionType>(type)
+                      ? Value(UnionGetOp::create(builder, load.getLoc(), target, load))
+                      : Value(DowncastOp::create(builder, load.getLoc(), target, load));
+    load.getResult().replaceAllUsesExcept(value, value.getDefiningOp());
+  }
+
+  //===--------------------------------------------------------------------===//
   // Types from uses
   //===--------------------------------------------------------------------===//
 
@@ -438,6 +652,18 @@ private:
         fields.insert(field.getField().str());
       else if (auto convert = dyn_cast<FromDynamicOp>(use))
         hints.push_back(convert.getType());
+      else if (auto store = dyn_cast<StoreOp>(use)) {
+        // Stored somewhere typed: the field or variable's type. A field of an
+        // object whose class is itself inferred is found on a later round.
+        Value target = store.getRef();
+        if (auto field = target.getDefiningOp<DynFieldRefOp>()) {
+          for (FieldOp candidate : dynamicFields(field))
+            if (isConcreteType(candidate.getType()))
+              hints.push_back(candidate.getType());
+        } else if (isConcreteType(cast<RefType>(target.getType()).getPointee())) {
+          hints.push_back(cast<RefType>(target.getType()).getPointee());
+        }
+      }
       else if (auto binary = dyn_cast<DynBinaryOp>(use)) {
         StringRef kind = binary.getKind();
         if (kind != "add" && kind != "eq" && kind != "ne")
@@ -1413,6 +1639,19 @@ private:
           }
           if (isa<IntType>(target) && isa<IntType>(value))
             return success();
+          if (isa<UnionType>(target) && o.getKind() != "concat") {
+            // x op= y becomes x = x op y, which branches on what x holds.
+            Value current = LoadOp::create(builder, location, target, o.getRef());
+            Value result = typedBinary(o, o.getKind(), current, o.getValue());
+            if (!result)
+              return failure();
+            Value stored = convert(location, result, target);
+            if (!stored) {
+              error(o, "the result of '" + o.getKind().str() + "=' does not fit the variable");
+              return failure();
+            }
+            return replace(o, StoreOp::create(builder, location, target, o.getRef(), stored));
+          }
           error(o, "'" + o.getKind().str() + "=' on a dynamic variable that holds " +
                        describe(target) + ", with a value that may hold " + describe(value) +
                        ", is not supported; write it as x = x + y");
@@ -1552,6 +1791,8 @@ private:
 
   llvm::DenseMap<Value, TypeSet> values;
   llvm::DenseMap<Operation *, TypeSet> slots;
+  // Reads of a local and what a type test proved about them.
+  llvm::DenseMap<Operation *, Narrowing> narrowed;
   // Slots whose type came from their uses, not from values stored in them.
   llvm::DenseSet<Operation *> inferredFromUses;
   llvm::DenseMap<Operation *, TypeSet> results;

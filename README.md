@@ -156,6 +156,15 @@ Operators keep the source language's meaning for `null`. In TypeScript, `null`
 prints as `null` and counts as 0 in arithmetic. In C#, it prints as nothing,
 makes arithmetic `null`, and makes comparisons false.
 
+A type test narrows the value where it guards: inside `if (typeof v ===
+"number") { ... }`, the then-arm of a ternary, the right side of `&&`, or the
+body of `while (typeof v === "number" && ...)`, reads of `v` hold a number
+(`v.asInt()`), and inside `if (pet instanceof Dog)` they are a `Dog`
+(`((Dog) pet)`). A failed test narrows too: the `else` branch of `!==`, the
+right side of `||`, and the code after `if (typeof v === "string") return ...;`
+know `v` is not a string, which narrows a union with one alternative left. The
+variable must not be assigned in between.
+
 C# has no truthiness. TypeScript that tests a dynamic value with `if (x)` is
 therefore translated to C# through the same inference, rather than as
 `dynamic`. `grandc --show-plan` prints the steps taken. A warning names each
@@ -167,6 +176,8 @@ Reported as errors when the target lacks dynamic values:
   single type
 - A field assigned through a value that may hold unrelated classes
 - A field or method used on a value that may hold a number or string
+- `<`, `<=`, `>` or `>=` between a value that may hold a string and a number:
+  TypeScript converts the string to a number at run time
 - An operator that no type the value may hold supports, such as `&` or `-` on
   a string
 
@@ -176,6 +187,10 @@ Not preserved:
   string stays `.length` in C#, where it is `.Length`.
 - C# finds members of a `dynamic` value at run time, so it can only reach
   members that are public from the calling code.
+- C#'s `==` on two `dynamic` values throws when their run-time types have no
+  operator, such as an int and a string, where TypeScript's `===` is simply
+  false. Translations to C# compare dynamic values with `object.Equals(a, b)`,
+  and convert the arms of a `?:` of different types with `(dynamic)`.
 - A tagged class's `asX()` cannot throw, since grand has no way to throw.
   Using a value as a type it does not hold is not detected; a warning says
   where this could happen.
@@ -342,7 +357,11 @@ ctest --preset default           # also runs the differential E2E suite
 - `tests/e2e/run_e2e.py`: compiles and runs each source and each translation
   through a driver, and compares stdout, including round trips. It needs
   `javac`, `dotnet` (a .NET 8 SDK) and `node`, and it runs TypeScript with
-  Node's type stripping, so it does not type-check TypeScript output.
+  Node's type stripping, so it does not type-check TypeScript output. Programs
+  run in parallel, `E2E_JOBS` at a time (one per CPU by default), and each
+  worker reuses its own restored C# projects. Name programs after the
+  directory to run only those:
+  `python tests/e2e/run_e2e.py build/tools/grandc/grandc tests/programs dyn_union_add`.
 
 `testing/` is the preferred runtime suite. From that folder, run:
 

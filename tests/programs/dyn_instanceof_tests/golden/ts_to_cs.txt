@@ -1,0 +1,48 @@
+using System;
+
+public class Prog
+{
+    public static string play(dynamic pet)
+    {
+        if (pet is Dog)
+        {
+            return pet.name + " " + pet.fetch();
+        }
+        return pet.name + " swims";
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(play(new Dog()));
+        Console.WriteLine(play(new Fish()));
+    }
+}
+
+public class Animal
+{
+    public string name;
+
+    public Animal(string name)
+    {
+        this.name = name;
+    }
+}
+
+public class Dog : Animal
+{
+    public Dog() : base("rex")
+    {
+    }
+
+    public string fetch()
+    {
+        return "fetched";
+    }
+}
+
+public class Fish : Animal
+{
+    public Fish() : base("nemo")
+    {
+    }
+}

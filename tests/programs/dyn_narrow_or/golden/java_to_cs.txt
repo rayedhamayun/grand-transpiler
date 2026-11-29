@@ -1,0 +1,11 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Console.WriteLine("keep " + 7);
+        Console.WriteLine("skip");
+        Console.WriteLine("skip");
+    }
+}

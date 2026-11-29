@@ -22,17 +22,17 @@ public class Prog
         Console.WriteLine(show(item));
         item = bump(item);
         Console.WriteLine(item);
-        if (item == "forty1")
+        if (object.Equals(item, "forty1"))
         {
             Console.WriteLine("text now");
         }
         dynamic flag = 0;
-        if (flag == 1)
+        if (object.Equals(flag, 1))
         {
             Console.WriteLine("never");
         }
         flag = "set";
-        if (flag == "set")
+        if (object.Equals(flag, "set"))
         {
             Console.WriteLine("truthy " + flag);
         }

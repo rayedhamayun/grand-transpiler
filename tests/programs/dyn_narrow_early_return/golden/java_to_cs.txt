@@ -1,0 +1,10 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Console.WriteLine("text abc");
+        Console.WriteLine("doubled " + 8 * 2);
+    }
+}

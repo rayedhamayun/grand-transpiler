@@ -1,0 +1,19 @@
+export abstract class Handler {
+    abstract handle(input: number): number;
+
+    twice(input: number): number {
+        return this.handle(this.handle(input));
+    }
+}
+
+export class Adder extends Handler {
+    override handle(input: number): number {
+        return input + 3;
+    }
+}
+
+export function run(): void {
+    const h: Handler = new Adder();
+    console.log(h.handle(1));
+    console.log(h.twice(10));
+}

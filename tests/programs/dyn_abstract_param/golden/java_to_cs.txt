@@ -1,0 +1,29 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Handler h = new Adder();
+        Console.WriteLine(h.handle(1));
+        Console.WriteLine(h.twice(10));
+    }
+}
+
+public abstract class Handler
+{
+    public abstract int handle(int input);
+
+    public int twice(int input)
+    {
+        return this.handle(this.handle(input));
+    }
+}
+
+public class Adder : Handler
+{
+    public override int handle(int input)
+    {
+        return input + 3;
+    }
+}

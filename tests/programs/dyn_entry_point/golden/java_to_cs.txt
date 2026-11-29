@@ -1,0 +1,16 @@
+using System;
+
+public class Prog
+{
+    public static string greeting = "hi";
+    public static int times = 2;
+
+    public static void Main()
+    {
+        for (int i = 0; i < times; i++)
+        {
+            greeting = greeting + "!";
+        }
+        Console.WriteLine(greeting);
+    }
+}

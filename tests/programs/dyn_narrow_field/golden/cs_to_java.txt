@@ -1,0 +1,55 @@
+public class Prog {
+    public static void run() {
+        Box box = new Box();
+        System.out.println(box.describe());
+        box.content = IntOrBool.ofBool(false);
+        System.out.println(box.describe());
+    }
+}
+
+class Box {
+    public IntOrBool content = IntOrBool.ofInt(4);
+
+    public String describe() {
+        if (this.content.isInt()) {
+            return "holds " + this.content.asInt() * 2;
+        }
+        return "holds something else";
+    }
+}
+
+class IntOrBool {
+    private int tag;
+    private int intValue;
+    private boolean boolValue;
+
+    public static IntOrBool ofInt(int value) {
+        final IntOrBool result = new IntOrBool();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrBool ofBool(boolean value) {
+        final IntOrBool result = new IntOrBool();
+        result.tag = 1;
+        result.boolValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isBool() {
+        return this.tag == 1;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public boolean asBool() {
+        return this.boolValue;
+    }
+}

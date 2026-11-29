@@ -1,0 +1,4 @@
+export function run(): void {
+    console.log("empty");
+    console.log(3 + 1);
+}

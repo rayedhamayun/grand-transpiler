@@ -63,6 +63,11 @@ protected:
   virtual std::string superInitStatement(SuperInitOp op) = 0;
   virtual std::string superKeyword() const { return "super"; }
   virtual Expr instanceOf(const Expr &value, const std::string &className);
+  // A value made dynamic in an arm of `?:`, where C# needs the conversion
+  // spelled out for arms of different types.
+  virtual Expr dynamicInTernary(const Expr &value) { return value; }
+  // `a == b` on dynamic values.
+  virtual Expr dynamicEquals(const Expr &lhs, const Expr &rhs, bool negate);
   // A test of the type a dynamic value holds, for languages that have them.
   virtual Expr dynamicTypeTest(const Expr &value, mlir::Type type);
   virtual Expr downcast(const Expr &value, mlir::Type target) = 0;

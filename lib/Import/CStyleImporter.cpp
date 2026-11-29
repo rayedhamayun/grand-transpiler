@@ -1994,6 +1994,11 @@ Value CStyleImporter::instanceOf(TSNode node, Value value, TSNode typeNode) {
 }
 
 Value CStyleImporter::castTo(TSNode node, TSNode typeNode, TSNode valueNode) {
+  if (text(typeNode) == "dynamic" || text(typeNode) == "any") {
+    Value value = requiredExpr(valueNode);
+    coerce(value, anyType());
+    return value;
+  }
   ClassInfo *to = findClass(text(typeNode));
   if (!to)
     unsupported(node);

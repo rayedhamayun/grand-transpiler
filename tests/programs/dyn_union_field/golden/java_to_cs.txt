@@ -1,0 +1,29 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Cell cell = new Cell();
+        Console.WriteLine(cell.show());
+        cell.put("text");
+        Console.WriteLine(cell.show());
+        cell.put("" + 42);
+        Console.WriteLine(cell.show());
+    }
+}
+
+public class Cell
+{
+    public string content = "0";
+
+    public void put(string value)
+    {
+        this.content = value;
+    }
+
+    public string show()
+    {
+        return "<" + this.content + ">";
+    }
+}

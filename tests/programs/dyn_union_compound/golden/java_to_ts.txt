@@ -1,0 +1,8 @@
+export function run(): void {
+    let number = 1;
+    number += 2;
+    console.log(number);
+    let text = "v";
+    text += 3;
+    console.log(text);
+}

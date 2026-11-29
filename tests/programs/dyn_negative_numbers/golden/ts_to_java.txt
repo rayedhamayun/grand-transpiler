@@ -1,0 +1,11 @@
+public class Prog {
+    public static void run() {
+        final int a = -7;
+        final int b = 3;
+        System.out.println(a % b);
+        System.out.println(a * b);
+        System.out.println(-a - b);
+        System.out.println(a / b);
+        System.out.println(a < -b ? "less" : "not less");
+    }
+}

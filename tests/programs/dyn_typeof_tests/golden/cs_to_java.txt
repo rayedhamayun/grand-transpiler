@@ -1,0 +1,69 @@
+public class Prog {
+    public static String kind(IntOrBoolOrString value) {
+        if (value.isInt()) {
+            return "number " + (value.asInt() + 1);
+        }
+        if (!value.isInt() && !value.isBool()) {
+            return "string " + value.asString();
+        }
+        return "something else";
+    }
+
+    public static void run() {
+        System.out.println(kind(IntOrBoolOrString.ofInt(41)));
+        System.out.println(kind(IntOrBoolOrString.ofString("abc")));
+        System.out.println(kind(IntOrBoolOrString.ofBool(true)));
+    }
+}
+
+class IntOrBoolOrString {
+    private int tag;
+    private int intValue;
+    private boolean boolValue;
+    private String stringValue;
+
+    public static IntOrBoolOrString ofInt(int value) {
+        final IntOrBoolOrString result = new IntOrBoolOrString();
+        result.tag = 0;
+        result.intValue = value;
+        return result;
+    }
+
+    public static IntOrBoolOrString ofBool(boolean value) {
+        final IntOrBoolOrString result = new IntOrBoolOrString();
+        result.tag = 1;
+        result.boolValue = value;
+        return result;
+    }
+
+    public static IntOrBoolOrString ofString(String value) {
+        final IntOrBoolOrString result = new IntOrBoolOrString();
+        result.tag = 2;
+        result.stringValue = value;
+        return result;
+    }
+
+    public boolean isInt() {
+        return this.tag == 0;
+    }
+
+    public boolean isBool() {
+        return this.tag == 1;
+    }
+
+    public boolean isString() {
+        return this.tag == 2;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+
+    public boolean asBool() {
+        return this.boolValue;
+    }
+
+    public String asString() {
+        return this.stringValue;
+    }
+}

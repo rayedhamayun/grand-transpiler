@@ -1,0 +1,11 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Console.WriteLine("none");
+        Console.WriteLine("got one");
+        Console.WriteLine("got " + 2);
+    }
+}

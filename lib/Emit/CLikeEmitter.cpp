@@ -153,6 +153,10 @@ Expr CLikeEmitter::instanceOf(const Expr &value, const std::string &className) {
   return {operand(value, kPrecRelational) + " instanceof " + className, kPrecRelational};
 }
 
+Expr CLikeEmitter::dynamicEquals(const Expr &lhs, const Expr &rhs, bool negate) {
+  return binary(lhs, equalsOperator(negate), rhs, kPrecEquality);
+}
+
 Expr CLikeEmitter::dynamicTypeTest(const Expr &, Type) {
   llvm_unreachable("this language has no dynamic values");
 }
@@ -574,7 +578,12 @@ Expr CLikeEmitter::expressionOp(Operation *op) {
       })
       .Case<ToStringOp>([&](ToStringOp o) { return stringOperand(o.getResult(), false); })
       // A language that prints dynamic values converts them implicitly.
-      .Case<ToDynamicOp>([&](ToDynamicOp o) { return expr(o.getValue()); })
+      .Case<ToDynamicOp>([&](ToDynamicOp o) -> Expr {
+        Operation *user = o->hasOneUse() ? *o->getUsers().begin() : nullptr;
+        if (user && isa<RegionResultOp>(user) && isa<TernaryOp>(user->getParentOp()))
+          return dynamicInTernary(expr(o.getValue()));
+        return expr(o.getValue());
+      })
       .Case<FromDynamicOp>([&](FromDynamicOp o) { return expr(o.getValue()); })
       .Case<DynTruthyOp>([&](DynTruthyOp o) { return expr(o.getValue()); })
       .Case<DynIsOp>([&](DynIsOp o) { return dynamicTypeTest(expr(o.getValue()), o.getTested()); })
@@ -583,8 +592,7 @@ Expr CLikeEmitter::expressionOp(Operation *op) {
         if (kind == "div")
           return divide(expr(o.getLhs()), expr(o.getRhs()));
         if (kind == "eq" || kind == "ne")
-          return bin(o.getLhs(), o.getRhs(), equalsOperator(kind == "ne").c_str(),
-                     kPrecEquality);
+          return dynamicEquals(expr(o.getLhs()), expr(o.getRhs()), kind == "ne");
         static const llvm::StringMap<std::pair<const char *, int>> symbols = {
             {"add", {"+", kPrecAdditive}},       {"sub", {"-", kPrecAdditive}},
             {"mul", {"*", kPrecMultiplicative}}, {"rem", {"%", kPrecMultiplicative}},

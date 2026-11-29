@@ -1,0 +1,26 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Box box = new Box();
+        Console.WriteLine(box.describe());
+        box.content = false;
+        Console.WriteLine(box.describe());
+    }
+}
+
+public class Box
+{
+    public dynamic content = 4;
+
+    public string describe()
+    {
+        if (this.content is int)
+        {
+            return "holds " + this.content * 2;
+        }
+        return "holds something else";
+    }
+}

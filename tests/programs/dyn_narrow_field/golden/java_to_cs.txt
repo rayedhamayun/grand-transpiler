@@ -1,0 +1,10 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Console.WriteLine("holds " + 4 * 2);
+        Console.WriteLine("holds something else");
+    }
+}

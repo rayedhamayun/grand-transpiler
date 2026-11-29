@@ -1,0 +1,27 @@
+public class Prog {
+    public static void run() {
+        NullableInt x = null;
+        if (x == null) {
+            System.out.println("empty");
+        }
+        x = NullableInt.ofInt(3);
+        if (!(x == null)) {
+            final NullableInt temp = x == null ? null : NullableInt.ofInt(x.asInt() + 1);
+            System.out.println(temp == null ? "" : String.valueOf(temp.asInt()));
+        }
+    }
+}
+
+class NullableInt {
+    private int intValue;
+
+    public static NullableInt ofInt(int value) {
+        final NullableInt result = new NullableInt();
+        result.intValue = value;
+        return result;
+    }
+
+    public int asInt() {
+        return this.intValue;
+    }
+}

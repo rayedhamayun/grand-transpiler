@@ -1,0 +1,11 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Console.WriteLine("number " + (10 - 1));
+        Console.WriteLine("string ten");
+        Console.WriteLine("bool");
+    }
+}

@@ -39,7 +39,7 @@ public class Prog
         dynamic word = "abc";
         word = word + count;
         Console.WriteLine(word);
-        if (count > 5 && word != "abc")
+        if (count > 5 && !object.Equals(word, "abc"))
         {
             Console.WriteLine("both changed");
         }

@@ -966,4 +966,143 @@ TEST(Features, TypeTestsOnDynamicValues) {
   EXPECT_CONTAINS(java.output, "!v.isInt() ? \"text\" : \"number\"");
 }
 
+TEST(Features, TypeTestsNarrowTheValue) {
+  Result union_ = translate("typescript", "java", R"(
+    function kind(v: any): string {
+      if (typeof v === "number") { return "n" + (v + 1); }
+      return "other";
+    }
+    export function run(): void { console.log(kind(1)); console.log(kind(true)); })");
+  ASSERT_FALSE(union_.diagnostics.hasErrors());
+  EXPECT_CONTAINS(union_.output, "if (v.isInt()) {");
+  EXPECT_CONTAINS(union_.output, "return \"n\" + (v.asInt() + 1);");
+
+  Result classes = translate("typescript", "java", R"(
+    class Animal { name: string = "a"; }
+    class Dog extends Animal { fetch(): string { return "f"; } }
+    function play(pet: any): string {
+      return pet instanceof Dog ? pet.fetch() : pet.name;
+    }
+    export function run(): void { console.log(play(new Dog())); console.log(play(new Animal())); })");
+  ASSERT_FALSE(classes.diagnostics.hasErrors());
+  EXPECT_CONTAINS(classes.output, "pet instanceof Dog ? ((Dog) pet).fetch() : pet.name");
+
+  // An assignment inside the branch ends what the test proved.
+  Result reassigned = translate("typescript", "java", R"(
+    function f(v: any): string {
+      if (typeof v === "number") { v = "s"; return "" + v; }
+      return "x";
+    }
+    export function run(): void { console.log(f(1)); })");
+  ASSERT_FALSE(reassigned.diagnostics.hasErrors());
+  EXPECT_CONTAINS(reassigned.output, "v.isInt() ? String.valueOf(v.asInt()) : v.asString()");
+}
+
+TEST(Features, UseSiteInferenceFollowsStores) {
+  Result r = translate("typescript", "java", R"(
+    class Account { owner: string = ""; balance: number = 0; }
+    export function open(account: any, who: any): void {
+      account.owner = who;
+      account.balance = 100;
+    }
+    export function run(): void { console.log("ok"); })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "public static void open(Account account, String who) {");
+}
+
+TEST(Features, NegatedTestsAndEarlyReturnsNarrow) {
+  Result elseBranch = translate("typescript", "java", R"(
+    function f(v: any): string {
+      if (typeof v !== "number") { return "no"; } else { return "n" + (v + 1); }
+    }
+    export function run(): void { console.log(f(1)); console.log(f(true)); })");
+  ASSERT_FALSE(elseBranch.diagnostics.hasErrors());
+  EXPECT_CONTAINS(elseBranch.output, "return \"n\" + (v.asInt() + 1);");
+
+  Result orRhs = translate("typescript", "java", R"(
+    function f(v: any): boolean { return typeof v !== "number" || v > 3; }
+    export function run(): void { console.log(f(1) ? "a" : "b"); console.log(f(true) ? "a" : "b"); })");
+  ASSERT_FALSE(orRhs.diagnostics.hasErrors());
+  EXPECT_CONTAINS(orRhs.output, "return !v.isInt() || v.asInt() > 3;");
+
+  Result early = translate("typescript", "java", R"(
+    function f(v: any): string {
+      if (typeof v === "string") { return v; }
+      return "n" + (v * 2);
+    }
+    export function run(): void { console.log(f("s")); console.log(f(4)); })");
+  ASSERT_FALSE(early.diagnostics.hasErrors());
+  EXPECT_CONTAINS(early.output, "return \"n\" + v.asInt() * 2;");
+}
+
+TEST(Features, CompoundAssignmentOnAUnion) {
+  Result r = translate("typescript", "java", R"(
+    export function run(): void {
+      let x: any = 1;
+      x = "a";
+      x += 1;
+      console.log(x);
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "x = x.isInt() ? IntOrString.ofInt(x.asInt() + 1) : "
+                            "IntOrString.ofString(x.asString() + 1);");
+}
+
+TEST(Features, OrderingAStringAndANumberIsAnError) {
+  Result r = translate("typescript", "java", R"(
+    export function run(): void {
+      let v: any = 5;
+      v = "abc";
+      console.log(v < 10 ? "small" : "big");
+    })");
+  EXPECT_TRUE(r.hasMessage("operator 'lt' on a dynamic value that may hold string is not "
+                           "supported"));
+}
+
+TEST(Features, FieldsAndGlobalsNarrow) {
+  Result r = translate("typescript", "java", R"(
+    let setting: any = 10;
+    class Box {
+      content: any = 4;
+      describe(): string {
+        if (typeof this.content === "number") { return "n" + (this.content * 2); }
+        return "other";
+      }
+    }
+    function level(): string {
+      if (typeof setting === "number") { return "l" + (setting + 1); }
+      return "off";
+    }
+    export function run(): void {
+      const b = new Box();
+      b.content = false;
+      setting = false;
+      console.log(b.describe() + level());
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "return \"n\" + this.content.asInt() * 2;");
+  EXPECT_CONTAINS(r.output, "return \"l\" + (setting.asInt() + 1);");
+}
+
+TEST(Features, CSharpDynamicEqualityAndTernaries) {
+  Result r = translate("typescript", "csharp", R"(
+    export function run(): void {
+      for (let i = 0; i < 2; i++) {
+        let token: any = i == 0 ? "a" : i * 10;
+        if (token != "a") { console.log("other"); }
+        if (token !== null) { console.log("set"); }
+      }
+    })");
+  ASSERT_FALSE(r.diagnostics.hasErrors());
+  EXPECT_CONTAINS(r.output, "dynamic token = i == 0 ? (dynamic)\"a\" : (dynamic)(i * 10);");
+  EXPECT_CONTAINS(r.output, "if (!object.Equals(token, \"a\"))");
+  EXPECT_CONTAINS(r.output, "if (token != null)");
+
+  // C# reads the conversion back.
+  Result back = translate("csharp", "typescript", R"cs(class P {
+    static void run() { int i = 1; dynamic v = i == 0 ? (dynamic)"a" : (dynamic)(i * 10);
+      Console.WriteLine(v); } })cs");
+  ASSERT_FALSE(back.diagnostics.hasErrors());
+}
+
 } // namespace

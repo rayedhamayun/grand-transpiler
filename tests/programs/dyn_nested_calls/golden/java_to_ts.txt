@@ -1,0 +1,16 @@
+export function inc(x: number): number {
+    return x + 1;
+}
+
+export function dbl(x: number): number {
+    return x * 2;
+}
+
+export function tag(x: number): string {
+    return "v" + x;
+}
+
+export function run(): void {
+    console.log(tag(dbl(inc(4))));
+    console.log(inc(dbl(inc(dbl(1)))));
+}

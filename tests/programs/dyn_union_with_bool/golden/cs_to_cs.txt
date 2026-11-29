@@ -10,9 +10,9 @@ public class Prog
         }
         if (value is int)
         {
-            return value == 0 ? 0 : 2;
+            return object.Equals(value, 0) ? 0 : 2;
         }
-        return value == "" ? 0 : 2;
+        return object.Equals(value, "") ? 0 : 2;
     }
 
     public static void run()

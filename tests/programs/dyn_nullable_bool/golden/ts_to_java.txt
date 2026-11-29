@@ -1,0 +1,36 @@
+public class Prog {
+    public static NullableBool answer = null;
+
+    public static void decide(boolean yes) {
+        answer = NullableBool.ofBool(yes);
+    }
+
+    public static String show() {
+        if (answer == null) {
+            return "undecided";
+        }
+        return !(answer == null) && answer.asBool() ? "yes" : "no";
+    }
+
+    public static void run() {
+        System.out.println(show());
+        decide(true);
+        System.out.println(show());
+        decide(false);
+        System.out.println(show());
+    }
+}
+
+class NullableBool {
+    private boolean boolValue;
+
+    public static NullableBool ofBool(boolean value) {
+        final NullableBool result = new NullableBool();
+        result.boolValue = value;
+        return result;
+    }
+
+    public boolean asBool() {
+        return this.boolValue;
+    }
+}

@@ -13,7 +13,7 @@ public class Prog
 
     public static dynamic repeat(dynamic text, dynamic times)
     {
-        if (times == 0)
+        if (object.Equals(times, 0))
         {
             return "";
         }

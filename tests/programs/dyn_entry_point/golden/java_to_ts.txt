@@ -1,0 +1,7 @@
+export let greeting = "hi";
+export let times = 2;
+
+for (let i = 0; i < times; i++) {
+    greeting = greeting + "!";
+}
+console.log(greeting);

@@ -1,0 +1,23 @@
+public class Prog {
+    public static void run() {
+        Robot robot = new Robot();
+        System.out.println(robot.name() + " " + robot.charge());
+        System.out.println(new Parrot().name() + " fed");
+    }
+}
+
+class Robot {
+    public String charge() {
+        return "charged";
+    }
+
+    public String name() {
+        return "robot";
+    }
+}
+
+class Parrot {
+    public String name() {
+        return "parrot";
+    }
+}

@@ -1,0 +1,9 @@
+export function run(): void {
+    for (let i = 0; i < 3; i++) {
+        let v: any = i * 10;
+        if (i === 1) {
+            v = "one";
+        }
+        console.log("value " + v);
+    }
+}

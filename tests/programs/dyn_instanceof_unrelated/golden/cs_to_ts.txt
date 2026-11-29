@@ -1,0 +1,27 @@
+export class Robot {
+    charge(): string {
+        return "charged";
+    }
+
+    name(): string {
+        return "robot";
+    }
+}
+
+export class Parrot {
+    name(): string {
+        return "parrot";
+    }
+}
+
+export function service(thing: any): string {
+    if (thing instanceof Robot) {
+        return thing.name() + " " + thing.charge();
+    }
+    return thing.name() + " fed";
+}
+
+export function run(): void {
+    console.log(service(new Robot()));
+    console.log(service(new Parrot()));
+}

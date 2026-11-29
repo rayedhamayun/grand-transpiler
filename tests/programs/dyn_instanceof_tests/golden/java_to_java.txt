@@ -1,0 +1,37 @@
+public class Prog {
+    public static String play(Animal pet) {
+        if (pet instanceof Dog) {
+            return pet.name + " " + ((Dog) pet).fetch();
+        }
+        return pet.name + " swims";
+    }
+
+    public static void run() {
+        System.out.println(play(new Dog()));
+        System.out.println(play(new Fish()));
+    }
+}
+
+class Animal {
+    public String name;
+
+    public Animal(String name) {
+        this.name = name;
+    }
+}
+
+class Dog extends Animal {
+    public Dog() {
+        super("rex");
+    }
+
+    public String fetch() {
+        return "fetched";
+    }
+}
+
+class Fish extends Animal {
+    public Fish() {
+        super("nemo");
+    }
+}

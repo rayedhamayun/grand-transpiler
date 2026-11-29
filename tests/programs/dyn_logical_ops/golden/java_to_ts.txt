@@ -1,0 +1,13 @@
+export function run(): void {
+    const low = 2;
+    const high = 9;
+    const name = "mid";
+    if (low < 5 && high > 5) {
+        console.log("straddles");
+    }
+    if (low > 5 || name === "mid") {
+        console.log("either");
+    }
+    const both = low < high && name !== "";
+    console.log(both ? "both" : "not both");
+}

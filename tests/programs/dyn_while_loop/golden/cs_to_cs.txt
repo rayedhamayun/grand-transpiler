@@ -6,9 +6,9 @@ public class Prog
     {
         dynamic n = 27;
         dynamic steps = 0;
-        while (n != 1)
+        while (!object.Equals(n, 1))
         {
-            if (n % 2 == 0)
+            if (object.Equals(n % 2, 0))
             {
                 n = n / 2;
             }

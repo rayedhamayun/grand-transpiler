@@ -1,0 +1,4 @@
+export function run(): void {
+    console.log("level " + (10 + 1));
+    console.log("disabled");
+}

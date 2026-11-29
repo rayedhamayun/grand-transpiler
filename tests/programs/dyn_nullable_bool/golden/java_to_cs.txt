@@ -1,0 +1,29 @@
+using System;
+
+public class Prog
+{
+    public static int answer = 0;
+
+    public static void decide(bool yes)
+    {
+        answer = yes ? 1 : 2;
+    }
+
+    public static string show()
+    {
+        if (answer == 0)
+        {
+            return "undecided";
+        }
+        return answer == 1 ? "yes" : "no";
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(show());
+        decide(true);
+        Console.WriteLine(show());
+        decide(false);
+        Console.WriteLine(show());
+    }
+}

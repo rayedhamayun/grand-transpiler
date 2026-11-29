@@ -1,0 +1,11 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Console.WriteLine("number " + 21 * 2);
+        Console.WriteLine("not a number");
+        Console.WriteLine("not a number");
+    }
+}

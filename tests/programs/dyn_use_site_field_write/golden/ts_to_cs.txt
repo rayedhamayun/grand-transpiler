@@ -1,0 +1,23 @@
+using System;
+
+public class Prog
+{
+    public static void open(dynamic account, dynamic who)
+    {
+        account.owner = who;
+        account.balance = 100;
+    }
+
+    public static void run()
+    {
+        Account a = new Account();
+        a.owner = "kim";
+        Console.WriteLine(a.owner + " " + a.balance);
+    }
+}
+
+public class Account
+{
+    public int balance = 0;
+    public string owner = "";
+}

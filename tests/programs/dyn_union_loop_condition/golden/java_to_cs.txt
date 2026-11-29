@@ -1,0 +1,30 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        int rounds = 0;
+        string token = "3";
+        while (token != "done")
+        {
+            rounds++;
+            if (rounds >= 3)
+            {
+                token = "done";
+            }
+            else
+            {
+                token = "" + rounds;
+            }
+        }
+        Console.WriteLine("rounds " + rounds + " ended with " + token);
+        int n = 0;
+        do
+        {
+            n = n + 2;
+        }
+        while (n < 7);
+        Console.WriteLine(n);
+    }
+}

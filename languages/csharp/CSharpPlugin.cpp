@@ -69,6 +69,22 @@ protected:
     return {inner + " is " + className, kPrecRelational};
   }
 
+  Expr dynamicInTernary(const Expr &value) override {
+    std::string inner = value.precedence < kPrecUnary ? "(" + value.text + ")" : value.text;
+    return {"(dynamic)" + inner, kPrecUnary};
+  }
+
+  // `==` on dynamic values throws when their run-time types have no operator,
+  // such as an int and a string; object.Equals compares them as TypeScript's
+  // === does.
+  Expr dynamicEquals(const Expr &lhs, const Expr &rhs, bool negate) override {
+    // Comparing with null never throws.
+    if (lhs.text == "null" || rhs.text == "null")
+      return CLikeEmitter::dynamicEquals(lhs, rhs, negate);
+    std::string call = "object.Equals(" + lhs.text + ", " + rhs.text + ")";
+    return negate ? Expr{"!" + call, kPrecUnary} : Expr{call, kPrecPostfix};
+  }
+
   Expr dynamicTypeTest(const Expr &value, Type type) override {
     std::string inner = value.precedence < kPrecRelational ? "(" + value.text + ")" : value.text;
     return {inner + " is " + typeName(type), kPrecRelational};

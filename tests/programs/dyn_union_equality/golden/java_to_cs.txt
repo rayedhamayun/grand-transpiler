@@ -1,0 +1,12 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Console.WriteLine("same");
+        Console.WriteLine("same");
+        Console.WriteLine("different");
+        Console.WriteLine("different");
+    }
+}

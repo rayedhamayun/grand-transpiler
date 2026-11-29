@@ -1,0 +1,25 @@
+using System;
+
+public class Prog
+{
+    public static dynamic inc(dynamic x)
+    {
+        return x + 1;
+    }
+
+    public static dynamic dbl(dynamic x)
+    {
+        return x * 2;
+    }
+
+    public static dynamic tag(dynamic x)
+    {
+        return "v" + x;
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(tag(dbl(inc(4))));
+        Console.WriteLine(inc(dbl(inc(dbl(1)))));
+    }
+}

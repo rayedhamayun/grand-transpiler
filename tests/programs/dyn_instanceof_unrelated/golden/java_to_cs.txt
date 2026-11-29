@@ -1,0 +1,32 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Robot robot = new Robot();
+        Console.WriteLine(robot.name() + " " + robot.charge());
+        Console.WriteLine(new Parrot().name() + " fed");
+    }
+}
+
+public class Robot
+{
+    public string charge()
+    {
+        return "charged";
+    }
+
+    public string name()
+    {
+        return "robot";
+    }
+}
+
+public class Parrot
+{
+    public string name()
+    {
+        return "parrot";
+    }
+}

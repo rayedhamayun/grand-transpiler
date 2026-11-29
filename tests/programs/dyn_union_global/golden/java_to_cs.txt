@@ -1,0 +1,20 @@
+using System;
+
+public class Prog
+{
+    public static string status = "0";
+
+    public static string describe()
+    {
+        return "status " + status;
+    }
+
+    public static void run()
+    {
+        Console.WriteLine(describe());
+        status = "ready";
+        Console.WriteLine(describe());
+        status = "" + 3;
+        Console.WriteLine(describe());
+    }
+}

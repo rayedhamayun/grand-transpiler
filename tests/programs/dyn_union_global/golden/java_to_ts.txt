@@ -1,0 +1,13 @@
+export let status = "0";
+
+export function describe(): string {
+    return "status " + status;
+}
+
+export function run(): void {
+    console.log(describe());
+    status = "ready";
+    console.log(describe());
+    status = "" + 3;
+    console.log(describe());
+}

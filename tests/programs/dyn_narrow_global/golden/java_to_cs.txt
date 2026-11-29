@@ -1,0 +1,10 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        Console.WriteLine("level " + (10 + 1));
+        Console.WriteLine("disabled");
+    }
+}

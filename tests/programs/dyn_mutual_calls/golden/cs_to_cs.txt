@@ -4,12 +4,12 @@ public class Prog
 {
     public static bool isEven(dynamic n)
     {
-        return n == 0 ? true : isOdd(n - 1);
+        return object.Equals(n, 0) ? true : isOdd(n - 1);
     }
 
     public static bool isOdd(dynamic n)
     {
-        return n == 0 ? false : isEven(n - 1);
+        return object.Equals(n, 0) ? false : isEven(n - 1);
     }
 
     public static void run()

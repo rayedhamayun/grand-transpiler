@@ -1,0 +1,24 @@
+using System;
+
+public class Prog
+{
+    public static void run()
+    {
+        dynamic calc = new Calc();
+        dynamic step = 5;
+        dynamic big = step * 10;
+        calc.add(step).add(big);
+        Console.WriteLine(calc.total);
+    }
+}
+
+public class Calc
+{
+    public int total = 0;
+
+    public Calc add(int amount)
+    {
+        this.total = this.total + amount;
+        return this;
+    }
+}

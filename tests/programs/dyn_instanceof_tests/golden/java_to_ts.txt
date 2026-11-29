@@ -1,0 +1,42 @@
+function checkedCast<T>(value: object | null, type: abstract new (...args: never[]) => T): T {
+    if (value !== null && !(value instanceof type)) {
+        throw new TypeError("cannot cast to " + type.name);
+    }
+    return value as T;
+}
+
+export class Animal {
+    name: string = "";
+
+    constructor(name: string) {
+        this.name = name;
+    }
+}
+
+export class Dog extends Animal {
+    constructor() {
+        super("rex");
+    }
+
+    fetch(): string {
+        return "fetched";
+    }
+}
+
+export class Fish extends Animal {
+    constructor() {
+        super("nemo");
+    }
+}
+
+export function play(pet: Animal): string {
+    if (pet instanceof Dog) {
+        return pet.name + " " + checkedCast(pet, Dog).fetch();
+    }
+    return pet.name + " swims";
+}
+
+export function run(): void {
+    console.log(play(new Dog()));
+    console.log(play(new Fish()));
+}

@@ -1,0 +1,21 @@
+export class Robot {
+    charge(): string {
+        return "charged";
+    }
+
+    name(): string {
+        return "robot";
+    }
+}
+
+export class Parrot {
+    name(): string {
+        return "parrot";
+    }
+}
+
+export function run(): void {
+    const robot = new Robot();
+    console.log(robot.name() + " " + robot.charge());
+    console.log(new Parrot().name() + " fed");
+}

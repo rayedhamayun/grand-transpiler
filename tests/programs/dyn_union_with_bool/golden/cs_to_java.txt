@@ -4,7 +4,7 @@ public class Prog {
             return value.asBool() ? 1 : 0;
         }
         if (value.isInt()) {
-            return value.isInt() && value.asInt() == 0 ? 0 : 2;
+            return value.asInt() == 0 ? 0 : 2;
         }
         return !value.isInt() && (!value.isBool() && value.asString().equals("")) ? 0 : 2;
     }

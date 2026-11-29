@@ -1,9 +1,9 @@
 public class Prog {
     public static String present(IntOrString value) {
         if (value.isInt()) {
-            return !value.isInt() || value.asInt() != 0 ? "present" : "empty";
+            return value.asInt() != 0 ? "present" : "empty";
         }
-        return value.isInt() || !value.asString().equals("") ? "present" : "empty";
+        return !value.asString().equals("") ? "present" : "empty";
     }
 
     public static void run() {

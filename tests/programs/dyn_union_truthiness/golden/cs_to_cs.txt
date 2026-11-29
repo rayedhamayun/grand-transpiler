@@ -6,9 +6,9 @@ public class Prog
     {
         if (value is int)
         {
-            return value != 0 ? "present" : "empty";
+            return !object.Equals(value, 0) ? "present" : "empty";
         }
-        return value != "" ? "present" : "empty";
+        return !object.Equals(value, "") ? "present" : "empty";
     }
 
     public static void run()

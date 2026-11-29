@@ -1,0 +1,4 @@
+export function run(): void {
+    console.log("text abc");
+    console.log("doubled " + 8 * 2);
+}
