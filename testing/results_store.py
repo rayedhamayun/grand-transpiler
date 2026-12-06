@@ -64,6 +64,7 @@ RUNS_HEADERS = [
     "Transpile time (s)", "Source build (s)", "Target build (s)",
     "Avg runtime ratio", "Avg CPU ratio", "Avg memory ratio",
     "Duration (s)", "Git commit", "Host", "Errors",
+    "Transpiler",
 ]
 
 NUMBER_FORMATS = {
@@ -84,6 +85,7 @@ NUMBER_FORMATS = {
 COLUMN_WIDTHS = {
     "Experiment ID": 22, "Timestamp": 19, "Note": 24, "Program": 22,
     "Arguments": 16, "Git commit": 12, "Host": 28, "Errors": 50,
+    "Transpiler": 26,
 }
 
 
@@ -107,7 +109,24 @@ def _col(sheet, letters, name):
 
 def _get_data_sheet(wb, name, headers):
     if name in wb.sheetnames:
-        return wb[name]
+        ws = wb[name]
+
+        # Workbooks made before a column was added: name the new columns.
+        for i, header in enumerate(headers, start=1):
+            cell = ws.cell(row=1, column=i)
+            if cell.value is None:
+                cell.value = header
+                cell.font = HEADER_FONT
+                cell.fill = HEADER_FILL
+                cell.alignment = Alignment(
+                    horizontal="center", vertical="center", wrap_text=True
+                )
+                ws.column_dimensions[get_column_letter(i)].width = (
+                    COLUMN_WIDTHS.get(header, 14)
+                )
+
+        ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}1"
+        return ws
 
     ws = wb.create_sheet(name)
     ws.append(headers)
@@ -260,6 +279,7 @@ def _write_runs(wb, meta, results):
             meta.get("git_commit", ""),
             meta.get("host", ""),
             "; ".join(result.errors)[:1000],
+            meta.get("transpiler", "grandc"),
         ]
 
         _append_row(ws, RUNS_HEADERS, values)
@@ -367,7 +387,10 @@ def _build_dashboard(wb):
     ws["A3"].font = Font(name=FONT, bold=True, size=10)
     ws["B3"].fill = INPUT_FILL
     ws["B3"].font = INPUT_FONT
-    ws["C3"] = "Paste an Experiment ID from the Runs sheet to isolate one run."
+    ws["C3"] = (
+        "Paste an Experiment ID from the Runs sheet to isolate one run, or "
+        "use exp-* for grandc runs and llm-* for LLM runs."
+    )
     ws["C3"].font = NOTE_FONT
 
     ws["A4"] = "Effective criteria:"

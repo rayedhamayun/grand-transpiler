@@ -10,6 +10,7 @@ Examples
     python experiment.py fibonacci from c# to java --note "after loop fix"
     python experiment.py from java to all            # every other language
     python experiment.py --from java --to c# --program fizzbuzz
+    python experiment.py all programs from java to all --backend llm
 
 Language names are case-insensitive; "cs" / "csharp" mean C#, "ts" means
 TypeScript.  Everything after the language names is optional.
@@ -26,6 +27,13 @@ Options
     --gsheet          also write to Google Sheets (see "google_sheets" in
                       config.json; enabled automatically if "enabled": true)
     --no-gsheet       never write to Google Sheets for this run
+    --backend B       grand (grandc, default) or llm (Claude translates each
+                      program; see llm_transpile.py and "llm" in config.json)
+    --llm-model ID    Claude model for --backend llm
+    --llm-effort E    low | medium | high | xhigh | max for --backend llm
+
+Experiment IDs start with "exp-" for grandc runs and "llm-" for LLM runs, so
+the dashboard's experiment filter can take "exp-*" or "llm-*" to compare them.
 """
 
 import argparse
@@ -209,6 +217,7 @@ def main():
                         help="also write to Google Sheets")
     parser.add_argument("--no-gsheet", action="store_true",
                         help="do not write to Google Sheets")
+    harness.add_backend_arguments(parser)
 
     args = parser.parse_args()
 
@@ -237,6 +246,16 @@ def main():
 
     # Experiments always measure performance.
     harness.apply_performance_overrides(config, enabled=True, runs=args.runs)
+
+    try:
+        harness.apply_backend_overrides(
+            config, args.backend, args.llm_model, args.llm_effort
+        )
+        backend = harness.transpiler_backend(config)
+        backend_label = harness.describe_backend(config)
+    except Exception as e:
+        print(f"Error: {e}")
+        return 2
 
     if not psutil_available():
         print(
@@ -268,7 +287,8 @@ def main():
     # ----- run -----
 
     started = datetime.now()
-    experiment_id = started.strftime("exp-%Y%m%d-%H%M%S")
+    prefix = "llm" if backend == "llm" else "exp"
+    experiment_id = started.strftime(f"{prefix}-%Y%m%d-%H%M%S")
 
     print("=" * 70)
     print(f"EXPERIMENT {experiment_id}")
@@ -276,6 +296,7 @@ def main():
         f"  programs: {program or 'all'}   "
         f"from: {source or 'all'}   to: {target or 'all'}"
     )
+    print(f"  transpiler: {backend_label}")
     print("=" * 70)
 
     all_results = []
@@ -301,6 +322,7 @@ def main():
 
     harness.print_summary(all_results)
     harness.print_perf_summary(all_results)
+    harness.print_llm_usage(config)
 
     # ----- spreadsheet -----
 
@@ -317,6 +339,7 @@ def main():
         "git_commit": git_commit(base_dir),
         "host": host_description(),
         "command": "experiment.py " + " ".join(sys.argv[1:]),
+        "transpiler": backend_label,
     }
 
     if not args.no_sheet:

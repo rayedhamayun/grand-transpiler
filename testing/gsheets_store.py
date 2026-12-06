@@ -4,7 +4,8 @@ gsheets_store.py - write each experiment to its own tab ("Experiment 1",
 
 Authentication uses a Google *service account* (a robot account with its own
 e-mail address).  You share the spreadsheet with that e-mail address once;
-the script then needs no browser login.  See the setup steps in the chat.
+the script then needs no browser login.  Setup steps: README.md, section
+"Runtime suite (testing/)", "Google Sheets".
 
 Each "Experiment N" tab contains
     * metadata (experiment id, date, note, git commit, host, command)
@@ -43,7 +44,7 @@ CASE_HEADERS = [
 LOG_HEADERS = [
     "Tab", "Experiment ID", "Date", "Note", "Git commit", "Command",
     "Inputs", "Passed", "Success rate (%)",
-    "Avg runtime ratio", "Avg memory ratio",
+    "Avg runtime ratio", "Avg memory ratio", "Transpiler",
 ]
 
 HEADER_FORMAT = {
@@ -279,6 +280,7 @@ def append_experiment(spreadsheet, meta, results):
         ["Git commit", _safe(meta.get("git_commit", ""))],
         ["Host", _safe(meta.get("host", ""))],
         ["Command", _safe(meta.get("command", ""))],
+        ["Transpiler", _safe(meta.get("transpiler", "grandc"))],
         [],
         ["By program and language pair  (ratios = target / source; "
          "passing tests only)"],
@@ -392,7 +394,12 @@ def _append_log(spreadsheet, title, meta, results):
             range_name="A1", values=[LOG_HEADERS],
             value_input_option="USER_ENTERED"
         )
-        log.format("A1:K1", HEADER_FORMAT)
+        log.format("A1:L1", HEADER_FORMAT)
+    else:
+        # Logs made before the Transpiler column existed.
+        if log.acell("L1").value != LOG_HEADERS[-1]:
+            log.update(range_name="L1", values=[[LOG_HEADERS[-1]]])
+            log.format("L1", HEADER_FORMAT)
 
     planned = sum(r.planned - r.skipped for r in results)
     passed = sum(r.passed for r in results)
@@ -415,6 +422,7 @@ def _append_log(spreadsheet, title, meta, results):
             round(passed / planned * 100, 1) if planned else 0,
             _safe(statistics.fmean(runtime)) if runtime else "",
             _safe(statistics.fmean(memory)) if memory else "",
+            _safe(meta.get("transpiler", "grandc")),
         ],
         value_input_option="USER_ENTERED",
     )

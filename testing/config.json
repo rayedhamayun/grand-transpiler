@@ -12,6 +12,13 @@
     ],
     "path": ["C:/msys64/ucrt64/bin"]
   },
+  "transpiler_backend": "grand",
+  "llm": {
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "max_tokens": 32000,
+    "fallbacks": "default"
+  },
   "languages": ["cs", "typescript", "java"],
   "transpilation_timeout": 120,
   "build_timeout": 120,

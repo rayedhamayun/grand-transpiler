@@ -309,6 +309,12 @@ build/tools/grandc/grandc input.ts --to java --class Prog --llm-pass -o Prog.jav
 build/tools/grandc/grandc input.ts --to java --llm-pass --llm-model claude-sonnet-5-5 --llm-effort medium
 ```
 
+The pass needs a Claude API key from the environment; see
+[Claude API credentials](#claude-api-credentials). `grandc` reads only
+`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` (and `ANTHROPIC_BASE_URL`), not
+an `ant auth login` sign-in. Translation without `--llm-pass` needs no
+credentials or network.
+
 It runs one rewrite (`IdiomPassOptions::cycles`). The model is
 `claude-opus-5-5` at effort `high` unless the flags say otherwise. The request
 uses structured outputs, so the reply is the whole file plus a list of the
@@ -407,20 +413,172 @@ ctest --preset default           # also runs the differential E2E suite
   run at once (one per CPU by default). Name programs to run only those:
   `python tests/e2e/run_e2e.py build/tools/grandc/grandc tests/programs dyn_union_add`.
 
-`testing/` is the preferred runtime suite. From that folder, run:
+## Runtime suite (`testing/`)
+
+`testing/` is the preferred runtime suite. It translates each program in
+`testing/config.json` to every other language, compiles and runs the source and
+the translation on the same inputs, and compares what they print. Programs
+contain only plain functions. For every source and target, `test.py` builds a
+folder under `testing/results/<program>/` holding the code, that language's
+driver, and an `Entry` file made from `testing/templates`. The driver passes
+command-line integers to the function named under `entry` in `config.json` and
+prints the result. Transpiled classes are named `Program`, and transpiled
+functions keep the name they have in their source language.
+
+### Setup
+
+1. **Build `grandc`** as in [Build](#build). `config.json` runs
+   `../build/tools/grandc/grandc` and adds `C:/msys64/ucrt64/bin` to `PATH` for
+   it. If MSYS2 is installed elsewhere, change `transpiler.path`.
+2. **Install the language toolchains** and make sure each is on `PATH` in the
+   terminal you run the tests from (`where.exe javac`, and so on):
+   - a JDK, for `javac` and `java`
+   - the .NET 8 SDK, for `dotnet`
+   - Node.js 22.18 or later (or 23.6+), which runs `.ts` files directly
+3. **Create a Python environment** (Python 3.10 or later) at the repository
+   root and install the packages in `testing/requirements.txt`: `psutil`
+   (memory and CPU figures), `openpyxl` (Excel output), `gspread` (Google
+   Sheets output) and `anthropic` (the LLM backend):
+
+   ```powershell
+   python -m venv .venv
+   .venv\Scripts\Activate.ps1          # Git Bash: source .venv/Scripts/activate
+   pip install -r testing/requirements.txt
+   ```
+
+   Run every command below from `testing/` with this environment active.
+
+`experiment.py` checks for every tool it needs before it starts and stops with a
+list of what is missing, so a missing tool never costs a half-finished run.
+
+### Running tests
 
 ```sh
-python test.py                  # every program and language pair
-python test.py fibonacci java   # one program, translating to one target
+python test.py                         # every program and language pair
+python test.py fibonacci java          # one program, translating to one target
+python test.py fibonacci --source cs   # only C# as the source
+python test.py --no-perf               # run each input once, no measurements
 ```
 
-It needs `javac`, `dotnet` (a .NET 8 SDK) and `node`. Each program contains only
-plain functions. For every source and target, `test.py` builds a folder under
-`testing/results/<program>/` holding the code, that language's driver, and an
-`Entry` file made from `testing/templates`. The driver passes command-line
-integers to the function named under `entry` in `config.json` and prints the
-result. Transpiled classes are named `Program`, and transpiled functions keep the
-name they have in their source language.
+### Experiments
+
+`experiment.py` runs the same tests with performance measurement on (warm-up and
+measured runs per input, from `performance` in `config.json`) and records the
+results:
+
+```sh
+python experiment.py all programs from java to all
+python experiment.py fibonacci from c# to java --note "after loop fix"
+python experiment.py --from java --to c# --program fizzbuzz --runs 10
+```
+
+Each experiment is appended to `testing/experiments/experiments.xlsx`
+(`--output` to change it, `--no-sheet` to skip it, `--open` to open it after).
+The workbook has a `Runs` sheet (one row per program and language pair), a
+`Cases` sheet (one row per input) and a `Dashboard` comparing language pairs.
+Ratios are translation / source: `2.00` means the translation takes twice as
+long or uses twice the memory. Type an experiment ID in the dashboard's yellow
+filter cell to show one run; wildcards work, so `llm-*` shows every LLM run.
+Close the workbook in Excel before an experiment, or the results go to a copy
+named after the experiment.
+
+### Google Sheets
+
+Experiments can also go to a Google spreadsheet, one `Experiment N` tab each,
+plus an `Experiments Log` tab with one summary row per experiment. It is turned
+on by `google_sheets.enabled` in `config.json`, or `--gsheet` for one run;
+`--no-gsheet` skips it. A failed upload only prints a warning, since the Excel
+file already has the results.
+
+The script signs in as a Google *service account*, so it needs no browser. Once:
+
+1. In the [Google Cloud console](https://console.cloud.google.com), pick or
+   create a project and enable the **Google Sheets API** for it.
+2. Under *IAM & Admin → Service accounts*, create a service account, then
+   *Keys → Add key → JSON*. Save the file as `testing/service_account.json`.
+   It is a password: it is in `.gitignore`, so never commit or share it.
+3. Open the spreadsheet in Google Sheets and **share** it, as Editor, with the
+   service account's address (`client_email` in the JSON file, ending in
+   `iam.gserviceaccount.com`).
+4. Put the spreadsheet's ID, the part of its URL between `/d/` and `/edit`, or
+   the whole URL, in `config.json`:
+
+   ```json
+   "google_sheets": {
+     "enabled": true,
+     "spreadsheet": "1AbC...xyz",
+     "credentials_file": "service_account.json"
+   }
+   ```
+
+`could not write to Google Sheets: <Response [404]>` means the spreadsheet was
+not found: the ID is wrong, or the sheet is not shared with the service
+account. A 403 means the Sheets API is not enabled for the project.
+
+### Translating with Claude instead of `grandc`
+
+To compare `grandc` with an LLM, the suite can have Claude translate each
+program instead. Everything after translation is the same: the translation is
+built, run, compared and measured like `grandc`'s output.
+
+```sh
+python experiment.py all programs from java to all --backend llm
+python experiment.py fibonacci from c# to java --backend llm --llm-model claude-sonnet-5-5 --llm-effort medium
+python test.py fibonacci java --backend llm
+```
+
+It needs [Claude API credentials](#claude-api-credentials). Settings are in the
+`llm` section of `config.json`, and `transpiler_backend` sets the default
+backend (`grand` or `llm`):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `model` | `claude-opus-5-5` | Model that translates |
+| `effort` | `high` | `low`, `medium`, `high`, `xhigh` or `max` |
+| `max_tokens` | `32000` | Longest reply allowed; a longer one fails the pair |
+| `fallbacks` | `"default"` | If the model declines a request, the API retries it on another model. `null` keeps every pair on the configured model |
+
+Each program and language pair is one API request, which is billed. The model
+receives the source file, the class or module name and function the driver
+calls, and the drivers of both languages, which is the same contract `grandc`
+works to. It replies with the whole file (`llm_transpile.py`). The model that
+answered and the tokens used are printed for each pair, with totals at the end.
+The transpile time recorded for an LLM run is the API's response time.
+
+LLM experiment IDs start with `llm-` and `grandc` ones with `exp-`, and the
+`Transpiler` column of the workbook and the Google spreadsheet names the backend
+and model, so the two can be filtered apart. Output can differ from run to run,
+so repeat an LLM experiment before drawing conclusions from one run.
+
+To measure `grandc` with its [LLM pass](#llm-pass) instead, add `"--llm-pass"`
+to `transpiler.command` in `config.json`. Those runs are labelled
+`grandc + llm-pass`, and need `ANTHROPIC_API_KEY` as described below.
+
+## Claude API credentials
+
+The [LLM pass](#llm-pass) and the suite's LLM backend call the Claude API, which
+needs an Anthropic Console account (separate from a claude.ai subscription, and
+billed per token).
+
+1. At [console.anthropic.com](https://console.anthropic.com), open
+   *Settings → API Keys → Create Key*, and copy the key (`sk-ant-...`). It is
+   shown once.
+2. Put it in the environment, never in `config.json` or another tracked file.
+   On Windows, for every new terminal:
+
+   ```powershell
+   setx ANTHROPIC_API_KEY "sk-ant-..."
+   ```
+
+   `setx` applies only to terminals opened afterwards, so reopen the terminal
+   (or restart VS Code). For the current terminal only:
+   `$env:ANTHROPIC_API_KEY = "sk-ant-..."` in PowerShell, or
+   `export ANTHROPIC_API_KEY=sk-ant-...` in Git Bash or MSYS2.
+3. Check it in a new terminal with `echo $env:ANTHROPIC_API_KEY`.
+
+The Python suite also accepts a browser sign-in made with `ant auth login`
+(the Anthropic CLI) in place of a key; `grandc` does not. `experiment.py
+--backend llm` checks the credentials and model name before it starts.
 
 ## Code layout
 

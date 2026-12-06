@@ -177,6 +177,48 @@ def load_config(config_path):
     return config
 
 
+BACKENDS = ("grand", "llm")
+
+
+def transpiler_backend(config):
+    """'grand' (grandc, the default) or 'llm' (Claude, see llm_transpile)."""
+    backend = config.get("transpiler_backend", "grand")
+
+    if backend not in BACKENDS:
+        raise ValueError(
+            f"transpiler_backend must be one of {', '.join(BACKENDS)}, "
+            f"not '{backend}'"
+        )
+
+    return backend
+
+
+def apply_backend_overrides(config, backend=None, model=None, effort=None):
+    """Command-line --backend / --llm-model / --llm-effort."""
+    if backend is not None:
+        config["transpiler_backend"] = backend
+
+    llm = config.setdefault("llm", {})
+
+    if model is not None:
+        llm["model"] = model
+
+    if effort is not None:
+        llm["effort"] = effort
+
+
+def describe_backend(config):
+    """Label stored with each experiment, e.g. 'grandc' or 'llm <model>'."""
+    if transpiler_backend(config) == "llm":
+        import llm_transpile
+        return llm_transpile.describe(config)
+
+    if "--llm-pass" in config["transpiler"]["command"]:
+        return "grandc + llm-pass"
+
+    return "grandc"
+
+
 def resolve_path(base_dir, path):
     path = Path(path)
 
@@ -319,7 +361,11 @@ def preflight(config, languages):
         if shutil.which(exe) is None and not Path(exe).is_file():
             problems.append(f"{label}: '{first}' not found")
 
-    check("transpiler", config["transpiler"]["command"])
+    if transpiler_backend(config) == "llm":
+        import llm_transpile
+        problems.extend(llm_transpile.preflight(config))
+    else:
+        check("transpiler", config["transpiler"]["command"])
 
     for language in languages:
         lang = config["language_commands"].get(language)
@@ -629,10 +675,12 @@ def transpile(
     target_language,
     source_file,
     output_file,
-    class_name
+    class_name,
+    function=None,
+    source_class_name=None
 ):
     """
-    Invoke grand-transpiler.
+    Invoke grand-transpiler, or Claude when the backend is "llm".
 
     Supported placeholders:
         {program}
@@ -648,6 +696,12 @@ def transpile(
     Returns:
         (success, wall_seconds)
     """
+
+    if transpiler_backend(config) == "llm":
+        return _transpile_llm(
+            config, source_language, target_language, source_file,
+            output_file, class_name, function, source_class_name
+        )
 
     base_dir = Path(config["_base_dir"])
 
@@ -700,6 +754,27 @@ def transpile(
     except Exception as e:
         print(f"    ERROR: Could not invoke transpiler: {e}")
         return False, None
+
+
+def _transpile_llm(config, source_language, target_language, source_file,
+                   output_file, class_name, function, source_class_name):
+    """Translate with Claude. Returns (success, wall_seconds)."""
+    import llm_transpile
+
+    started = time.perf_counter()
+
+    try:
+        detail = llm_transpile.transpile(
+            config, source_language, target_language, source_file,
+            output_file, class_name, function, source_class_name
+        )
+    except Exception as e:
+        print(f"    ERROR: LLM transpilation failed: {e}")
+        return False, time.perf_counter() - started
+
+    seconds = time.perf_counter() - started
+    print(f"    LLM: {detail}, {seconds:.1f} s")
+    return True, seconds
 
 
 # =========================================================
@@ -1230,7 +1305,9 @@ def test_program(
                 target_language,
                 source_file,
                 output_file,
-                class_name
+                class_name,
+                function,
+                source_class_name
             )
 
             if not transpile_success:
@@ -1429,6 +1506,13 @@ def print_perf_summary(results):
 # COMMAND LINE INTERFACE
 # =========================================================
 
+def print_llm_usage(config):
+    if transpiler_backend(config) == "llm":
+        import llm_transpile
+        print()
+        print(f"LLM usage: {llm_transpile.USAGE.describe()}")
+
+
 def apply_performance_overrides(config, enabled=None, runs=None):
     section = config.setdefault("performance", {})
 
@@ -1437,6 +1521,28 @@ def apply_performance_overrides(config, enabled=None, runs=None):
 
     if runs is not None:
         section["measured_runs"] = runs
+
+
+def add_backend_arguments(parser):
+    parser.add_argument(
+        "--backend",
+        choices=BACKENDS,
+        help="Translate with grandc (grand) or with Claude (llm). "
+             "Default: config transpiler_backend, else grand."
+    )
+
+    parser.add_argument(
+        "--llm-model",
+        help="Claude model for --backend llm (default: config llm.model, "
+             "else claude-opus-5-5)."
+    )
+
+    parser.add_argument(
+        "--llm-effort",
+        choices=["low", "medium", "high", "xhigh", "max"],
+        help="Effort for --backend llm (default: config llm.effort, "
+             "else high)."
+    )
 
 
 def main():
@@ -1483,6 +1589,8 @@ def main():
         help="Number of measured runs per input (overrides config)."
     )
 
+    add_backend_arguments(parser)
+
     args = parser.parse_args()
 
     config_path = Path(args.config).resolve()
@@ -1498,6 +1606,10 @@ def main():
         config,
         enabled=False if args.no_perf else None,
         runs=args.runs
+    )
+
+    apply_backend_overrides(
+        config, args.backend, args.llm_model, args.llm_effort
     )
 
     programs = config["programs"]
@@ -1534,6 +1646,7 @@ def main():
 
     print("=" * 70)
     print("GRAND TRANSPILER TEST HARNESS")
+    print(f"  transpiler: {describe_backend(config)}")
     print("=" * 70)
 
     for program_name in selected_programs:
@@ -1556,6 +1669,7 @@ def main():
 
     print_summary(all_results)
     print_perf_summary(all_results)
+    print_llm_usage(config)
 
     failed = any(
         result.errors or result.failed > 0
