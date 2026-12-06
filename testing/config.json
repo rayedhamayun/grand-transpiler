@@ -30,7 +30,7 @@
   "experiments": { "spreadsheet": "experiments/experiments.xlsx" },
   "google_sheets": {
     "enabled": true,
-    "spreadsheet": "YOUR_SPREADSHEET_ID",
+    "spreadsheet": "1CIzkb42cTBs5H039p9oMGwiQSd4xNVJRMGIG1zwHhPI",
     "credentials_file": "service_account.json"
   },
   "language_commands": {
