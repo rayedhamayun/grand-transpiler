@@ -5,3 +5,8 @@ compile_commands.json
 node_modules/
 testing/results/*/*/
 .env
+testing/service_account.json
+
+__pycache__/
+testing/service_account.json
+testing/experiments/

@@ -1,19 +1,41 @@
-
 #!/usr/bin/env python3
+"""
+Grand Transpiler test harness (with performance metrics).
+
+Changes compared to the original version
+----------------------------------------
+* Every command (transpile / build / run) is measured with perf.py:
+  wall time, CPU time and peak memory over the whole process tree.
+* When "performance.enabled" is true in config.json, each program execution
+  is repeated (warm-up + measured runs) and summarised (median, mean, ...).
+* Results now carry per-test-case data (CaseResult) so that they can be
+  exported to a spreadsheet by results_store.py / experiment.py.
+* test_program() accepts a source_filter so a single source language can be
+  tested (needed for "from Java to C#" experiments).
+"""
 
 import argparse
 import difflib
 import json
 import shlex
+import shutil
+import statistics
 import subprocess
 import sys
 import time
-import shutil
 import os
-
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Optional
+
+from perf import (
+    PerfSummary,
+    format_summary,
+    psutil_available,
+    run_measured,
+    summarize,
+)
 
 
 # =========================================================
@@ -21,12 +43,23 @@ from pathlib import Path
 # =========================================================
 
 @dataclass
+class CaseResult:
+    """Outcome of one input (one execution set) of one program."""
+    test_name: str
+    arguments: list
+    status: str                      # PASS | FAIL | RUNTIME_ERROR | SKIPPED
+    source_perf: Optional[PerfSummary] = None
+    target_perf: Optional[PerfSummary] = None
+
+
+@dataclass
 class TestResult:
     program: str
     source_language: str
     target_language: str
 
-    total: int = 0
+    planned: int = 0                 # number of configured inputs
+    total: int = 0                   # inputs actually executed
     passed: int = 0
     failed: int = 0
     skipped: int = 0
@@ -37,12 +70,79 @@ class TestResult:
     errors: list = field(default_factory=list)
     duration: float = 0.0
 
+    cases: list = field(default_factory=list)
+
+    transpile_s: Optional[float] = None
+    source_build_s: Optional[float] = None
+    target_build_s: Optional[float] = None
+
     @property
     def success_rate(self):
         if self.total == 0:
             return 0.0
 
         return self.passed / self.total * 100
+
+    # ---- performance aggregates (passing cases only) ----
+
+    def _pairs(self):
+        for case in self.cases:
+            if (
+                case.status == "PASS"
+                and case.source_perf is not None
+                and case.target_perf is not None
+            ):
+                yield case
+
+    def avg_metric(self, side, getter):
+        """Mean of getter(perf) over passing cases. side: source|target."""
+        values = []
+
+        for case in self._pairs():
+            perf = (
+                case.source_perf if side == "source" else case.target_perf
+            )
+            value = getter(perf)
+
+            if value is not None:
+                values.append(value)
+
+        return statistics.fmean(values) if values else None
+
+    def avg_ratio(self, getter):
+        """Mean of target/source for getter(perf) over passing cases."""
+        ratios = []
+
+        for case in self._pairs():
+            s = getter(case.source_perf)
+            t = getter(case.target_perf)
+
+            if s is None or t is None or s <= 0:
+                continue
+
+            ratios.append(t / s)
+
+        return statistics.fmean(ratios) if ratios else None
+
+    @property
+    def avg_runtime_ratio(self):
+        return self.avg_ratio(lambda p: p.wall_median)
+
+    @property
+    def avg_cpu_ratio(self):
+        return self.avg_ratio(lambda p: p.cpu_median)
+
+    @property
+    def avg_memory_ratio(self):
+        return self.avg_ratio(lambda p: p.mem_peak_mb)
+
+
+@dataclass
+class Oracle:
+    """Everything learned from running a canonical implementation."""
+    expected: dict = field(default_factory=dict)   # index -> stdout | None
+    perf: dict = field(default_factory=dict)       # index -> PerfSummary
+    build_s: Optional[float] = None
 
 
 # =========================================================
@@ -97,6 +197,30 @@ def get_language_config(config, language):
     return commands[language]
 
 
+def perf_settings(config):
+    """
+    Performance measurement settings.
+
+    "performance": {
+        "enabled": true,
+        "warmup_runs": 1,       # executions discarded before timing
+        "measured_runs": 5,     # executions that are timed
+        "sample_interval": 0.01 # seconds between CPU/memory samples
+    }
+
+    If the section is missing, measurement is disabled and every test
+    input is executed exactly once (the original behaviour).
+    """
+
+    section = config.get("performance", {})
+
+    return {
+        "enabled": bool(section.get("enabled", False)),
+        "warmup_runs": max(0, int(section.get("warmup_runs", 1))),
+        "measured_runs": max(1, int(section.get("measured_runs", 5))),
+        "sample_interval": float(section.get("sample_interval", 0.01)),
+    }
+
 
 # =========================================================
 # COMMAND EXECUTION
@@ -128,13 +252,16 @@ def execute_command(
     arguments=None,
     stdin=None,
     timeout=30,
+    sample_interval=0.01,
     env=None
 ):
     """
-    Execute a command.
+    Execute and measure a command.
 
     Arguments are appended individually, without shell
     interpretation.
+
+    Returns a perf.RunOutcome (returncode, stdout, stderr, sample).
     """
 
     expanded = expand_command(command, variables)
@@ -142,17 +269,93 @@ def execute_command(
     if arguments:
         expanded.extend(str(arg) for arg in arguments)
 
-    return subprocess.run(
+    if shutil.which(expanded[0]) is None and not Path(expanded[0]).is_file():
+        raise FileNotFoundError(
+            f"Executable '{expanded[0]}' was not found on PATH. "
+            f"Is it installed, and is it available in this terminal?"
+        )
+
+    return run_measured(
         expanded,
         cwd=cwd,
-        input=stdin,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
+        stdin=stdin,
         timeout=timeout,
+        sample_interval=sample_interval,
         env=env
     )
+
+
+def resolve_executable(name, base_dir):
+    """
+    Relative paths such as ../grand-transpiler are resolved against the
+    config file's folder (not the current working directory).
+    """
+    if ("/" in name or "\\" in name) and not Path(name).is_absolute():
+        candidate = str((Path(base_dir) / name).resolve())
+        return shutil.which(candidate) or candidate
+
+    return name
+
+
+def preflight(config, languages):
+    """
+    Check that every executable needed for the given languages (and the
+    transpiler) exists.  Returns a list of problem descriptions.
+    """
+    problems = []
+
+    def check(label, command):
+        if not command:
+            return
+
+        first = command if isinstance(command, str) else command[0]
+        first = shlex.split(first)[0] if isinstance(command, str) else first
+
+        if "{" in first:
+            return  # placeholder, cannot check
+
+        exe = resolve_executable(first, config["_base_dir"])
+
+        if shutil.which(exe) is None and not Path(exe).is_file():
+            problems.append(f"{label}: '{first}' not found")
+
+    check("transpiler", config["transpiler"]["command"])
+
+    for language in languages:
+        lang = config["language_commands"].get(language)
+
+        if lang is None:
+            problems.append(f"{language}: no entry in language_commands")
+            continue
+
+        check(f"{language} build", lang.get("build"))
+        check(f"{language} run", lang.get("run"))
+
+    if "typescript" in languages:
+        run = config["language_commands"].get("typescript", {}).get("run")
+
+        if run and run[0] == "node" and shutil.which("node"):
+            try:
+                out = subprocess.run(
+                    ["node", "--version"], capture_output=True,
+                    text=True, timeout=10
+                ).stdout.strip().lstrip("v")
+                major, minor = (int(x) for x in out.split(".")[:2])
+
+                supported = (
+                    (major, minor) >= (22, 18)
+                    and not (major == 23 and minor < 6)
+                )
+
+                if not supported:
+                    problems.append(
+                        f"node v{out} is too old to run .ts files "
+                        f"directly (needs 22.18+, or 23.6+)"
+                    )
+            except Exception:
+                pass
+
+    return problems
 
 
 def print_command_error(description, result):
@@ -215,7 +418,6 @@ def normalize_output(output, config):
     return output
 
 
-
 # =========================================================
 # WORKSPACES
 # =========================================================
@@ -276,6 +478,10 @@ def build_implementation(
 
     A null build command means compilation is not required
     or is handled by the run command.
+
+    Returns:
+        (success, sample) where sample is a perf.Sample of the build
+        (None when there is no build step).
     """
 
     lang_config = get_language_config(config, language)
@@ -283,7 +489,7 @@ def build_implementation(
     build_command = lang_config.get("build")
 
     if not build_command:
-        return True
+        return True, None
 
     variables = get_variables(
         program,
@@ -299,22 +505,23 @@ def build_implementation(
             build_command,
             variables,
             cwd=project_dir,
-            timeout=config.get("build_timeout", 120)
+            timeout=config.get("build_timeout", 120),
+            sample_interval=perf_settings(config)["sample_interval"]
         )
 
         if result.returncode != 0:
             print_command_error("Compilation failed", result)
-            return False
+            return False, None
 
-        return True
+        return True, result.sample
 
     except subprocess.TimeoutExpired:
         print("    ERROR: Compilation timed out.")
-        return False
+        return False, None
 
     except Exception as e:
         print(f"    ERROR: Build failed: {e}")
-        return False
+        return False, None
 
 
 def run_implementation(
@@ -338,8 +545,13 @@ def run_implementation(
     Executes:
         command source 3 5 6
 
+    When performance measurement is enabled the program is executed
+    warmup_runs + measured_runs times.  The first execution provides the
+    stdout used for correctness checking; the last measured_runs
+    executions provide the performance statistics.
+
     Returns:
-        (success, stdout, error_message)
+        (success, stdout, error_message, perf_summary_or_None)
     """
 
     lang_config = get_language_config(config, language)
@@ -347,7 +559,7 @@ def run_implementation(
     run_command = lang_config.get("run")
 
     if not run_command:
-        return False, "", "Missing run command"
+        return False, "", "Missing run command", None
 
     variables = get_variables(
         program,
@@ -358,29 +570,52 @@ def run_implementation(
         class_name
     )
 
-    try:
-        result = execute_command(
-            run_command,
-            variables,
-            cwd=project_dir,
-            arguments=arguments,
-            timeout=config.get("execution_timeout", 30)
-        )
+    settings = perf_settings(config)
 
-        if result.returncode != 0:
-            return (
-                False,
-                result.stdout,
-                result.stderr or f"Exit code: {result.returncode}"
+    if settings["enabled"]:
+        total_runs = settings["warmup_runs"] + settings["measured_runs"]
+    else:
+        total_runs = 1
+
+    samples = []
+    first_stdout = ""
+
+    try:
+        for run_index in range(total_runs):
+
+            result = execute_command(
+                run_command,
+                variables,
+                cwd=project_dir,
+                arguments=arguments,
+                timeout=config.get("execution_timeout", 30),
+                sample_interval=settings["sample_interval"]
             )
 
-        return True, result.stdout, ""
+            if result.returncode != 0:
+                return (
+                    False,
+                    result.stdout,
+                    result.stderr or f"Exit code: {result.returncode}",
+                    None
+                )
+
+            if run_index == 0:
+                first_stdout = result.stdout
+
+            if (
+                settings["enabled"]
+                and run_index >= settings["warmup_runs"]
+            ):
+                samples.append(result.sample)
+
+        return True, first_stdout, "", summarize(samples)
 
     except subprocess.TimeoutExpired:
-        return False, "", "Execution timed out"
+        return False, "", "Execution timed out", None
 
     except Exception as e:
-        return False, "", str(e)
+        return False, "", str(e), None
 
 
 # =========================================================
@@ -409,6 +644,9 @@ def transpile(
 
     Directories in the optional transpiler "path" setting are
     added to PATH for libraries the transpiler needs.
+
+    Returns:
+        (success, wall_seconds)
     """
 
     base_dir = Path(config["_base_dir"])
@@ -436,31 +674,32 @@ def transpile(
             variables,
             cwd=base_dir,
             timeout=config.get("transpilation_timeout", 120),
+            sample_interval=perf_settings(config)["sample_interval"],
             env=env
         )
 
+        seconds = result.sample.wall_s
+
         if result.returncode != 0:
             print_command_error("Transpilation failed", result)
-            return False
+            return False, seconds
 
         if not output_file.is_file():
             print(
                 f"    ERROR: Transpiler did not create "
                 f"'{output_file}'"
             )
-            return False
+            return False, seconds
 
-        return True
+        return True, seconds
 
     except subprocess.TimeoutExpired:
         print("    ERROR: Transpilation timed out.")
-        return False
+        return False, None
 
     except Exception as e:
         print(f"    ERROR: Could not invoke transpiler: {e}")
-        return False
-
-
+        return False, None
 
 
 # =========================================================
@@ -519,8 +758,9 @@ def generate_expected_outputs(
     expected output directory.
 
     Returns:
-        Dictionary mapping test index to expected stdout.
-        None if the canonical implementation cannot build.
+        An Oracle (expected stdout + performance of the canonical
+        implementation per test index), or None if the canonical
+        implementation cannot build.
     """
 
     print(
@@ -560,7 +800,7 @@ def generate_expected_outputs(
 
     project_dir = workspace.resolve()
 
-    if not build_implementation(
+    build_ok, build_sample = build_implementation(
         config,
         program,
         source_language,
@@ -568,19 +808,23 @@ def generate_expected_outputs(
         expected_dir,
         project_dir,
         class_name
-    ):
+    )
+
+    if not build_ok:
         print("  Canonical implementation could not be built.")
         return None
 
-    expected = {}
+    oracle = Oracle(
+        build_s=build_sample.wall_s if build_sample else None
+    )
 
     for index, arguments in enumerate(inputs, start=1):
 
         test_name = f"test_{index:03d}"
 
-        print(f"    {test_name}: ", end="")
+        print(f"    {test_name}: ", end="", flush=True)
 
-        success, output, error = run_implementation(
+        success, output, error, perf = run_implementation(
             config,
             program,
             source_language,
@@ -595,7 +839,7 @@ def generate_expected_outputs(
             print("ORACLE FAILURE")
             print(f"      {error}")
 
-            expected[index] = None
+            oracle.expected[index] = None
             continue
 
         expected_file = expected_dir / f"{test_name}.out"
@@ -605,17 +849,19 @@ def generate_expected_outputs(
             encoding="utf-8"
         )
 
-        expected[index] = output
+        oracle.expected[index] = output
+        oracle.perf[index] = perf
 
-        print("PASS")
+        suffix = f"  [{format_summary(perf)}]" if perf else ""
+        print(f"PASS{suffix}")
 
-    if any(value is None for value in expected.values()):
+    if any(value is None for value in oracle.expected.values()):
         print(
             "  WARNING: Some canonical executions failed. "
             "Those test cases will be skipped for this source."
         )
 
-    return expected
+    return oracle
 
 
 # =========================================================
@@ -649,8 +895,6 @@ def save_output_diff(
     )
 
 
-
-
 # =========================================================
 # TARGET TESTING
 # =========================================================
@@ -662,19 +906,22 @@ def test_target(
     target_language,
     generated_source,
     inputs,
-    expected_outputs,
+    oracle,
     output_dir,
     class_name=None
 ):
     """
     Build a generated implementation and compare every
     execution against the corresponding canonical output.
+    Performance of both implementations is recorded per test case.
     """
 
     result = TestResult(
         program=program,
         source_language=source_language,
-        target_language=target_language
+        target_language=target_language,
+        planned=len(inputs),
+        source_build_s=oracle.build_s
     )
 
     start_time = time.time()
@@ -685,7 +932,7 @@ def test_target(
 
     project_dir = output_dir.resolve()
 
-    if not build_implementation(
+    build_ok, build_sample = build_implementation(
         config,
         program,
         target_language,
@@ -693,27 +940,38 @@ def test_target(
         output_dir,
         project_dir,
         class_name
-    ):
+    )
+
+    if not build_ok:
         result.errors.append("Compilation failed")
         result.duration = time.time() - start_time
         return result
 
     result.build_ok = True
+    result.target_build_s = build_sample.wall_s if build_sample else None
 
     for index, arguments in enumerate(inputs, start=1):
 
         test_name = f"test_{index:03d}"
 
-        expected_output = expected_outputs.get(index)
+        expected_output = oracle.expected.get(index)
+
+        case = CaseResult(
+            test_name=test_name,
+            arguments=list(arguments),
+            status="SKIPPED",
+            source_perf=oracle.perf.get(index)
+        )
+        result.cases.append(case)
 
         if expected_output is None:
             print(f"    {test_name}: SKIPPED (oracle failure)")
             result.skipped += 1
             continue
 
-        print(f"    {test_name}: ", end="")
+        print(f"    {test_name}: ", end="", flush=True)
 
-        success, actual_output, error = run_implementation(
+        success, actual_output, error, perf = run_implementation(
             config,
             program,
             target_language,
@@ -725,9 +983,11 @@ def test_target(
         )
 
         result.total += 1
+        case.target_perf = perf
 
         if not success:
             print("RUNTIME ERROR")
+            case.status = "RUNTIME_ERROR"
             result.failed += 1
             result.errors.append(
                 f"{test_name}: Runtime error: {error}"
@@ -743,11 +1003,20 @@ def test_target(
         )
 
         if actual_normalized == expected_normalized:
-            print("PASS")
+            case.status = "PASS"
             result.passed += 1
+
+            src = format_summary(case.source_perf)
+            tgt = format_summary(perf)
+
+            if src and tgt:
+                print(f"PASS  [src: {src} | tgt: {tgt}]")
+            else:
+                print("PASS")
 
         else:
             print("FAIL (output mismatch)")
+            case.status = "FAIL"
             result.failed += 1
 
             result.errors.append(
@@ -778,13 +1047,16 @@ def test_program(
     config,
     program_name,
     program_config,
-    target_filter=None
+    target_filter=None,
+    source_filter=None
 ):
     """
     Test all canonical implementations of a program.
 
     Each canonical implementation is tested independently
     against every other registered target language.
+
+    source_filter / target_filter restrict the language pairs.
     """
 
     print("\n" + "=" * 70)
@@ -815,10 +1087,15 @@ def test_program(
         program_config["outputs"]
     )
 
+    planned = len(inputs)
+
     results = []
 
     # Process each canonical implementation independently.
     for source_language, source_path in implementations.items():
+
+        if source_filter is not None and source_language != source_filter:
+            continue
 
         print("\n" + "-" * 70)
         print(f"CANONICAL SOURCE: {source_language}")
@@ -860,7 +1137,7 @@ def test_program(
             continue
 
         # Generate expected outputs using THIS canonical source.
-        expected_outputs = generate_expected_outputs(
+        oracle = generate_expected_outputs(
             config,
             program_name,
             source_language,
@@ -874,7 +1151,7 @@ def test_program(
 
         # If the canonical source cannot build, record failures
         # for its target pairs and continue with other sources.
-        if expected_outputs is None:
+        if oracle is None:
 
             for target_language in config["languages"]:
 
@@ -891,6 +1168,7 @@ def test_program(
                     program=program_name,
                     source_language=source_language,
                     target_language=target_language,
+                    planned=planned,
                     errors=["Canonical implementation failed to build"]
                 ))
 
@@ -945,7 +1223,7 @@ def test_program(
                 f"{source_language} -> {target_language}"
             )
 
-            transpile_success = transpile(
+            transpile_success, transpile_seconds = transpile(
                 config,
                 program_name,
                 source_language,
@@ -960,6 +1238,8 @@ def test_program(
                     program=program_name,
                     source_language=source_language,
                     target_language=target_language,
+                    planned=planned,
+                    transpile_s=transpile_seconds,
                     errors=["Transpilation failed"]
                 ))
                 continue
@@ -971,18 +1251,17 @@ def test_program(
                 target_language,
                 output_file,
                 inputs,
-                expected_outputs,
+                oracle,
                 target_dir,
                 class_name
             )
 
             result.transpile_ok = True
+            result.transpile_s = transpile_seconds
 
             results.append(result)
 
     return results
-
-
 
 
 # =========================================================
@@ -1085,9 +1364,80 @@ def print_summary(results):
     print()
 
 
+def _fmt(value, spec):
+    return format(value, spec) if value is not None else "n/a"
+
+
+def print_perf_summary(results):
+    """
+    Performance comparison of canonical (source) vs generated (target)
+    code.  Ratios are target / source: 1.00 = identical, 2.00 = the
+    transpiled program is twice as slow / uses twice the memory.
+    """
+
+    measured = [r for r in results if r.avg_runtime_ratio is not None]
+
+    if not measured:
+        return
+
+    width = 112
+
+    print("=" * width)
+    print("PERFORMANCE SUMMARY  (ratio = target / source, passing tests only)")
+    print("=" * width)
+
+    print(
+        f"{'PROGRAM':<18}"
+        f"{'PAIR':<26}"
+        f"{'SRC ms':>10}"
+        f"{'TGT ms':>10}"
+        f"{'TIME x':>9}"
+        f"{'SRC MB':>10}"
+        f"{'TGT MB':>10}"
+        f"{'MEM x':>9}"
+        f"{'CPU x':>9}"
+    )
+
+    print("-" * width)
+
+    for r in measured:
+
+        pair = f"{r.source_language} -> {r.target_language}"
+
+        src_ms = r.avg_metric("source", lambda p: p.wall_median * 1000)
+        tgt_ms = r.avg_metric("target", lambda p: p.wall_median * 1000)
+        src_mb = r.avg_metric("source", lambda p: p.mem_peak_mb)
+        tgt_mb = r.avg_metric("target", lambda p: p.mem_peak_mb)
+
+        print(
+            f"{r.program:<18}"
+            f"{pair:<26}"
+            f"{_fmt(src_ms, '.1f'):>10}"
+            f"{_fmt(tgt_ms, '.1f'):>10}"
+            f"{_fmt(r.avg_runtime_ratio, '.2f'):>9}"
+            f"{_fmt(src_mb, '.1f'):>10}"
+            f"{_fmt(tgt_mb, '.1f'):>10}"
+            f"{_fmt(r.avg_memory_ratio, '.2f'):>9}"
+            f"{_fmt(r.avg_cpu_ratio, '.2f'):>9}"
+        )
+
+    print("=" * width)
+    print()
+
+
 # =========================================================
 # COMMAND LINE INTERFACE
 # =========================================================
+
+def apply_performance_overrides(config, enabled=None, runs=None):
+    section = config.setdefault("performance", {})
+
+    if enabled is not None:
+        section["enabled"] = enabled
+
+    if runs is not None:
+        section["measured_runs"] = runs
+
 
 def main():
 
@@ -1111,9 +1461,26 @@ def main():
     )
 
     parser.add_argument(
+        "--source",
+        help="Only use this language as the canonical source."
+    )
+
+    parser.add_argument(
         "--config",
         default="config.json",
         help="Configuration file (default: config.json)"
+    )
+
+    parser.add_argument(
+        "--no-perf",
+        action="store_true",
+        help="Disable performance measurement (run each input once)."
+    )
+
+    parser.add_argument(
+        "--runs",
+        type=int,
+        help="Number of measured runs per input (overrides config)."
     )
 
     args = parser.parse_args()
@@ -1127,6 +1494,12 @@ def main():
         print(f"Configuration error: {e}")
         return 2
 
+    apply_performance_overrides(
+        config,
+        enabled=False if args.no_perf else None,
+        runs=args.runs
+    )
+
     programs = config["programs"]
     languages = config["languages"]
 
@@ -1139,6 +1512,17 @@ def main():
         print(f"Unknown target language: {args.target}")
         print("Available languages:", ", ".join(languages))
         return 2
+
+    if args.source and args.source not in languages:
+        print(f"Unknown source language: {args.source}")
+        print("Available languages:", ", ".join(languages))
+        return 2
+
+    if perf_settings(config)["enabled"] and not psutil_available():
+        print(
+            "NOTE: psutil is not installed - only wall-clock time will be "
+            "measured. Install it with: pip install psutil"
+        )
 
     selected_programs = (
         [args.program]
@@ -1159,7 +1543,8 @@ def main():
                 config,
                 program_name,
                 programs[program_name],
-                args.target
+                args.target,
+                args.source
             )
 
             all_results.extend(results)
@@ -1170,6 +1555,7 @@ def main():
             )
 
     print_summary(all_results)
+    print_perf_summary(all_results)
 
     failed = any(
         result.errors or result.failed > 0
